@@ -29,8 +29,12 @@ Everything on screen is the flight's own data.
   an ocean, with the feature being crossed under it. No name is up for
   less than a third of a second.
 - **The gold ring** is the launch site. The closing view pulls back to hold
-  the whole path; for a flight that has been round the world, that is the
-  planet from over the pole with the path a ring around it.
+  the whole path, both ends of it in sight: for a flight that ends half a
+  world from where it began, or has been right round, that is the planet
+  from over the pole with the path a ring around it.
+- **The camera** follows the balloon's heading no faster than 45 degrees a
+  second, so a balloon that doubles back in a wind change is a slow swing
+  round it and not the planet spinning.
 
 ## Run it
 
@@ -39,6 +43,7 @@ npm install
 npm run dev        # http://localhost:5173
 npm run build      # static site in dist/
 npm run check      # types
+npm run camera-check   # the camera's turn limit, on a real flight
 ```
 
 A reel from the terminal, made by the page itself in a headless Chrome

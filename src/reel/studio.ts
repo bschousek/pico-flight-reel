@@ -77,6 +77,8 @@ export function startStudio(exampleFlight: { meta: FlightMeta; data: Believed } 
   let seconds = 20;
   let units: Units = /^en-(US|LR|MM)$/.test(navigator.language) ? "imperial" : "metric";
   let file: File | null = null;
+  const heldAt = new URLSearchParams(location.search).has("at")
+    ? Number(new URLSearchParams(location.search).get("at")) || 0 : null;
   let fetching: AbortController | null = null;
   let exporting: AbortController | null = null;
 
@@ -130,7 +132,9 @@ export function startStudio(exampleFlight: { meta: FlightMeta; data: Believed } 
     slot = box;
     showing = flight;
     setFile(null);
-    reel.play();
+    // An address can hold the film on one second of itself (&at=18.5), to
+    // look at a frame or take a still.
+    if (heldAt === null) reel.play(); else void reel.seek(heldAt);
   }
 
   const describe = (f: Flight) => {

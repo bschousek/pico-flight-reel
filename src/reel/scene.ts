@@ -30,6 +30,7 @@ import type { FlightMeta, GhostPoint, TrackPoint } from "../pico/types";
 import * as u from "../pico/units";
 import type { Units } from "../pico/units";
 import { drawBalloon, fillAt, WIRE_END } from "./balloon";
+import { alongBearing, bearingOf, cameraBearings } from "./camera";
 import {
   add, buildPath, cross, dot, EARTH_KM, len, lonLat, norm, rotate, scale, slerp, sub,
   sunVector, type FlightPath, type Vec3,
@@ -386,16 +387,22 @@ export async function createReel(opts: ReelOptions): Promise<Reel> {
   }
 
   // ---- the camera ----
-  /** The way the camera faces: the balloon's heading with the corners
-   * taken off, so a turn is a sweep and not a snap. */
-  function cameraHeading(ms: number, at: Vec3): Vec3 {
-    const reachMs = spanMs / chaseS * 0.5;
-    let h: Vec3 = [0, 0, 0];
-    for (let k = -4; k <= 4; k++) {
-      const w = Math.exp(-(k * k) / 8);
-      h = add(h, scale(path.at(ms + k * reachMs / 2).heading, w));
+  /** The way the camera faces at a second of film: the way the balloon is
+   * going, held to a turn a camera would make (camera.ts). */
+  const CAMERA_HZ = 60;
+  const bearings = (() => {
+    const frames = Math.round(chaseS * CAMERA_HZ) + 1;
+    const balloon: number[] = [];
+    for (let f = 0; f < frames; f++) {
+      const at = path.at(flightMs(f / CAMERA_HZ));
+      balloon.push(bearingOf(at.pos, at.heading));
     }
-    return norm(sub(h, scale(at, dot(at, h))));
+    return cameraBearings(balloon, CAMERA_HZ);
+  })();
+  function cameraHeading(t: number, at: Vec3): Vec3 {
+    const f = Math.min(bearings.length - 1, Math.max(0, t * CAMERA_HZ));
+    const i = Math.min(bearings.length - 2, Math.floor(f));
+    return alongBearing(at, mix(bearings[i]!, bearings[i + 1]!, f - i));
   }
 
   /** Which side of the track the camera rides on: the one that looks
@@ -412,7 +419,7 @@ export async function createReel(opts: ReelOptions): Promise<Reel> {
       const height = dot(s.pos, sun);
       if (i > 0 && before < 0 && height >= 0) {
         const toSun = norm(sub(sun, scale(s.pos, height)));
-        lean += dot(cross(cameraHeading(ms, s.pos), toSun), s.pos);
+        lean += dot(cross(s.heading, toSun), s.pos);
       }
       before = height;
     }
@@ -422,7 +429,7 @@ export async function createReel(opts: ReelOptions): Promise<Reel> {
   function chasePose(t: number): Pose {
     const ms = flightMs(t);
     const s = path.at(ms);
-    const heading = cameraHeading(ms, s.pos);
+    const heading = cameraHeading(t, s.pos);
     // Close in on the ground, backing off as the balloon climbs.
     const climbed = smooth(0, 1, s.altitudeM / path.peakAltitudeM);
     const f = chaseFrame(drawnPeakKm * mix(0.3, 1, climbed));
@@ -438,23 +445,51 @@ export async function createReel(opts: ReelOptions): Promise<Reel> {
     return { eye, eyeKm: f.eyeKm, look };
   }
 
-  /** The closing view: from high over the middle of the path, far enough
-   * back that the whole of it is in the frame. North is up, the one way
-   * round a coastline is recognised at a glance, and the eye stands off
-   * to the south so the planet's edge curves across the top.
+  /** The closing view: the whole path in the frame, the balloon and where
+   * it left from above all, from as near as that allows.
    *
-   * The middle of a path that has gone most of the way round the world
-   * is the pole, and that is the view it gets: the planet from above,
-   * the path a ring around it, which is the one picture that shows a lap
-   * as a lap. There the eye stands off towards the balloon instead, south
-   * being every direction, so the balloon is on the near side. */
+   * It looks down on the middle of the path: the point that is nearest to
+   * being near all of it. North is up, the one way round a coastline is
+   * recognised at a glance, and where there is room the eye stands off to
+   * the south, so the planet's edge curves across the top.
+   *
+   * There is not always room. A point is in view only while the planet is
+   * not in the way, which from any height is less than a quarter of the
+   * way round from under the eye, and a flight goes further than that:
+   * one that ends half a world from where it began has its two ends
+   * either side of the planet from anywhere off to one side. So each
+   * candidate view is tried for what it actually shows, the planet's own
+   * bulk counted, and the eye comes in over the middle, straight above it
+   * if need be, until nothing is hidden. For a flight most of the way
+   * round the world the middle is near the pole, and the view is the
+   * planet from above it with the path a ring: the one picture that shows
+   * a lap as a lap, and a half lap with both its ends. There the eye
+   * stands off towards the balloon instead, south being every direction,
+   * so the balloon is on the near side. */
   const revealPose: Pose = (() => {
+    const lift = (i: number): Vec3 => scale(path.pos(i), 1 + path.alt(i) / 1000 * tall / EARTH_KM);
     const end = path.pos(path.count - 1);
+    const ground: Vec3[] = [];
+    const drawn: Vec3[] = [];
+    for (let i = 0; i < path.count; i += 3) {
+      ground.push(path.pos(i));
+      drawn.push(lift(i));
+    }
+    ground.push(end);
+    drawn.push(lift(path.count - 1));
+
+    // The middle: start from the average and keep stepping towards
+    // whichever point is then furthest off, by less each time.
     let sum: Vec3 = [0, 0, 0];
-    for (let i = 0; i < path.count; i += 4) sum = add(sum, path.pos(i));
-    // A path with no middle (once round the equator, say) is seen from
-    // over the balloon.
-    let centre = len(sum) / (path.count / 4) < 0.15 ? end : norm(sum);
+    for (const p of ground) sum = add(sum, p);
+    let centre = len(sum) / ground.length < 0.05 ? end : norm(sum);
+    const furthest = (from: Vec3) => ground.reduce((a, p) => (dot(from, p) < dot(from, a) ? p : a));
+    for (let k = 1; k <= 300; k++) centre = slerp(centre, furthest(centre), 1 / (k + 1));
+    // A path that wraps more of the planet than half has no middle to
+    // stand over (once round the equator, say): it is seen from over the
+    // balloon, with as much of the rest as shows.
+    if (dot(centre, furthest(centre)) < Math.cos(88 * RAD)) centre = end;
+
     // Not the pole itself, though: MapLibre's centre stops at the edge of
     // Mercator, and well before that it draws the planet from coarser
     // tiles the nearer the pole the centre is. So the view looks at a
@@ -468,34 +503,72 @@ export async function createReel(opts: ReelOptions): Promise<Reel> {
     }
     const tanV = Math.tan(FOV_DEG * RAD / 2);
     const tanH = tanV * W / H;
-    const wholeGlobeKm = (1 / Math.sin(0.86 * Math.atan(tanH)) - 1) * EARTH_KM;
+    const highestKm = 1.6 * (1 / Math.sin(0.86 * Math.atan(tanH)) - 1) * EARTH_KM;
     const south = norm(sub(scale(centre, centre[2]), [0, 0, 1]));
     const toBalloon = sub(end, scale(centre, dot(centre, end)));
     const near = len(toBalloon) > 1e-6
       ? norm(add(scale(south, 1 - polar), scale(norm(toBalloon), polar))) : south;
-    const poseAt = (km: number): Pose => (
-      { eye: travel(centre, near, Math.min(0.5, 0.4 * km / EARTH_KM)), eyeKm: km, look: centre });
-    const fits = (p: Pose): boolean => {
+    /** The view from `km` up, standing off by `lean` of the most it would. */
+    const poseAt = (c: Vec3, km: number, lean: number): Pose => (
+      { eye: travel(c, near, lean * Math.min(0.5, 0.4 * km / EARTH_KM)), eyeKm: km, look: c });
+
+    /** How a pose shows a point: where in the frame, or null where the
+     * planet hides it or it is behind the lens. */
+    const shows = (p: Pose) => {
       const e = scale(p.eye, 1 + p.eyeKm / EARTH_KM);
       const fwd = norm(sub(p.look, e));
-      const right = norm(cross(fwd, p.look));
+      // Up the screen is along the ground from under the eye to the
+      // point looked at, and north when that is straight down: MapLibre's
+      // bearing, as `aim` works it out.
+      const over = sub(e, p.look);
+      const flat = sub(scale(p.look, dot(over, p.look)), over);
+      const east = norm(cross([0, 0, 1], p.look));
+      const ahead = len(flat) > 1e-9 ? norm(flat) : cross(p.look, east);
+      const right = norm(cross(fwd, ahead));
       const up = cross(right, fwd);
-      for (let i = 0; i < path.count; i += 2) {
-        const at = scale(path.pos(i), 1 + path.alt(i) / 1000 * tall / EARTH_KM);
+      const clear = dot(e, e) - 1;
+      return (at: Vec3): [number, number] | null => {
         const v = sub(at, e);
         const z = dot(v, fwd);
-        if (z <= 0) return false;
-        const x = 0.5 + 0.5 * dot(v, right) / (z * tanH);
-        const y = 0.5 - 0.5 * dot(v, up) / (z * tanV);
-        if (x < 0.09 || x > 0.91 || y < 0.34 || y > 0.615) return false;
-      }
-      return true;
+        if (z <= 0) return null;
+        // Hidden if the line from the eye meets the planet first.
+        const a = dot(v, v);
+        const b = 2 * dot(e, v);
+        const disc = b * b - 4 * a * clear;
+        if (disc > 0) {
+          const hit = (-b - Math.sqrt(disc)) / (2 * a);
+          if (hit > 0 && hit < 0.9995) return null;
+        }
+        return [0.5 + 0.5 * dot(v, right) / (z * tanH), 0.5 - 0.5 * dot(v, up) / (z * tanV)];
+      };
     };
-    for (let km = drawnPeakKm * 2; km < wholeGlobeKm * 1.6; km *= 1.04) {
-      const p = poseAt(km);
-      if (fits(p)) return p;
+    // In the frame means clear of the heading above and the closing
+    // figure below; and for the balloon, clear by the length of what
+    // hangs under it.
+    const framed = (xy: [number, number] | null, low = 0.665) => xy !== null
+      && xy[0] >= 0.09 && xy[0] <= 0.91 && xy[1] >= 0.305 && xy[1] <= low;
+    const launch = scale(path.pos(0), 1 + 0.6 / EARTH_KM);
+    // Everything, the launch site's mark on the ground included; and if
+    // no view has all of that, everything that is drawn in the air.
+    for (const withLaunch of [true, false]) {
+      for (let km = drawnPeakKm * 2; km < highestKm; km *= 1.04) {
+        for (const lean of [1, 0.6, 0.3, 0]) {
+          const p = poseAt(centre, km, lean);
+          const show = shows(p);
+          if ((!withLaunch || framed(show(launch))) && framed(show(drawn.at(-1)!), 0.615)
+            && drawn.every((at) => framed(show(at)))) return p;
+        }
+      }
     }
-    return poseAt(wholeGlobeKm);
+    // A path no one view holds. From as far off as the frame makes sense
+    // of, over the middle, moved towards the balloon until it at least is
+    // in sight: where the flight is now is the thing a closing view owes.
+    const last = drawn.at(-1)!;
+    for (const f of [0, 0.2, 0.4, 0.6, 0.8, 1]) {
+      const p = poseAt(slerp(centre, end, f), highestKm, 0);
+      if (shows(p)(last) !== null) return p;
+    }
+    return poseAt(end, highestKm, 0);
   })();
 
   function poseAtTime(t: number): Pose {

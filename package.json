@@ -8,6 +8,7 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "check": "tsc --noEmit",
+    "camera-check": "tsx scripts/camera-check.ts",
     "render": "node scripts/render.mjs",
     "gen:example": "tsx scripts/gen-example.ts",
     "gen:lights": "node scripts/gen-lights.mjs",

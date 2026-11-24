@@ -32,6 +32,14 @@ Everything on screen is the flight's own data.
   the whole path, both ends of it in sight: for a flight that ends half a
   world from where it began, or has been right round, that is the planet
   from over the pole with the path a ring around it.
+- **The closing words** say only what is known. A balloon heard within
+  the day is "still flying" and "now over" a place. One looked for and
+  not heard for a day or more is "last heard", with the day and the
+  place, and its last height and speed go grey; never "ended", since a
+  balloon out of every receiver's earshot is silent too. A film that
+  stops before the flight does (a flight longer than is read, a tracker
+  link with an end date, the example once it is a day old) is of "its
+  first 12 days", and says nothing of where the balloon is now.
 - **The camera** follows the balloon's heading no faster than 45 degrees a
   second, so a balloon that doubles back in a wind change is a slow swing
   round it and not the planet spinning.
@@ -70,7 +78,8 @@ card; elsewhere set `SITE_URL=https://your.host` for the build.
   with `seek`, `play` and `capture`; `sky.ts` the light; `hud.ts` the
   lettering, painted on the canvas so a frame is one picture;
   `flightpath.ts` the flight as a function of time; `places.ts` the names;
-  `fetch.ts` any flight from wspr.live; `export.ts` the MP4, through the
+  `fetch.ts` any flight from wspr.live; `ending.ts` what a film may say of
+  the balloon now; `export.ts` the MP4, through the
   browser's own encoder (WebCodecs); `studio.ts` the page.
 - `src/pico/` — the dashboard's decoder and track code, copied as they are
   from one commit of it (`SOURCE.json`). Not edited here: a change is made

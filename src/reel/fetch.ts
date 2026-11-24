@@ -20,6 +20,7 @@ import { pruneGhosts, settledGhosts } from "../pico/ghosts";
 import { believe, type Believed } from "../pico/spoof";
 import type { FlightMeta, GhostPoint, TrackPoint } from "../pico/types";
 import { fetchWindow, mergeTrack } from "../pico/wspr/track";
+import { lastHeardMs, QUIET_MS } from "./ending";
 
 export interface FlightQuery {
   callsign: string;
@@ -83,6 +84,9 @@ export interface Fetched extends Believed {
   short: "cap" | "error" | null;
   /** The day the fetch reached, "YYYY-MM-DD". */
   through: string;
+  /** The instant it reached, in milliseconds: what the flight was looked
+   * for up to, which is what says whether it has gone silent (ending.ts). */
+  until: number;
 }
 
 /** Fetch and decode a flight, calling `onProgress` after each window.
@@ -103,7 +107,9 @@ export async function fetchFlight(
   let short: Fetched["short"] = null;
   if (!(end > start)) throw new Error("the end date is before the launch date");
 
-  const key = `${q.callsign}:${q.channel}:${q.from}`;
+  // A flight asked for up to a day is kept apart from the same flight
+  // asked for whole: what is kept of one must not turn up in the other.
+  const key = `${q.callsign}:${q.channel}:${q.from}${q.to ? `:${q.to}` : ""}`;
   const kept = keep(key, null);
   let track = kept?.track ?? [];
   let ghosts = kept?.ghosts ?? [];
@@ -112,8 +118,7 @@ export async function fetchFlight(
   let at = kept ? Math.max(start, Math.min(kept.through, end) - DAY) : start;
   const total = Math.max(1, Math.ceil((end - at) / WINDOW_MS));
   const spec = { callsign: q.callsign, band: q.band, channel: q.channel };
-  const lastHeard = () => Math.max(
-    ...[track.at(-1)?.utc, ghosts.at(-1)?.utc].map((u) => (u ? parseUtc(u).getTime() : -Infinity)));
+  const lastHeard = () => lastHeardMs({ track, ghosts });
 
   for (let done = 0; at < end; done++) {
     if (done >= BURST) {
@@ -152,16 +157,15 @@ export async function fetchFlight(
     ghosts: settledGhosts(pruneGhosts(track, b.ghosts), track, new Date(now)),
     short,
     through: new Date(Math.min(at, now)).toISOString().slice(0, 10),
+    until: Math.min(at, now),
   };
 }
 
-/** A flight's header, built from what was asked for and what came back. It is live
- * if it was heard in the last two days: a night is silent, and so is a day
- * out of every receiver's earshot. */
+/** A flight's header, built from what was asked for and what came back.
+ * It is live if it was heard in the last day; what a film says of the
+ * balloon now is decided apart, and more carefully (ending.ts). */
 export function metaFor(q: FlightQuery, flight: Believed, name = ""): FlightMeta {
-  const last = [flight.track.at(-1)?.utc, flight.ghosts.at(-1)?.utc]
-    .filter((u): u is string => !!u).sort().at(-1);
-  const heard = last ? parseUtc(last).getTime() : 0;
+  const heard = lastHeardMs(flight);
   return {
     flight_id: name,
     callsign: q.callsign,
@@ -171,7 +175,7 @@ export function metaFor(q: FlightQuery, flight: Believed, name = ""): FlightMeta
     end_utc: null,
     launch_lat: null,
     launch_lon: null,
-    status: Date.now() - heard < 2 * DAY ? "live" : "closed",
+    status: Date.now() - heard < QUIET_MS ? "live" : "closed",
     close_reason: null,
   };
 }

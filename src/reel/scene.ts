@@ -37,6 +37,7 @@ import {
 } from "./flightpath";
 import placesUrl from "../data/places.json?url";
 import { overLine, placeFinder, type PlaceData } from "./places";
+import type { Ending } from "./ending";
 import { paintHud, type HudState } from "./hud";
 import { skyLayer, toGlobe, type Camera } from "./sky";
 import { CREDIT, MARBLE_URL } from "./sources";
@@ -57,6 +58,10 @@ export interface ReelOptions {
   seconds: number;
   /** Only this many hours from the first fix; the whole flight without. */
   hours?: number;
+  /** What the closing frames may say of the balloon now (ending.ts).
+   * Without it, nothing: a film is not to call a balloon flying, or
+   * lost, on no one's say. */
+  ending?: Ending;
   /** A last line under the closing figure, such as where to follow it. */
   cta?: string;
   /** Where the picture of the Earth at night is, if not at the site's
@@ -583,6 +588,10 @@ export async function createReel(opts: ReelOptions): Promise<Reel> {
   }
 
   // ---- the numbers ----
+  const ending: Ending = opts.hours ? "cut" : opts.ending ?? "cut";
+  const lastDay = new Date(path.endMs).toLocaleDateString("en-US", {
+    month: "short", day: "numeric", timeZone: "UTC",
+  }).toUpperCase();
   const days = spanMs / 86400000;
   const clockStepH = stepFor(hoursPerSecond, 2.5, [1, 2, 3, 6, 12, 24]);
   const total = u.distance(path.totalKm, units);
@@ -618,7 +627,11 @@ export async function createReel(opts: ReelOptions): Promise<Reel> {
     const h = done ? spanMs / 3600000 : Math.floor(hours / clockStepH) * clockStepH;
     const d = Math.floor(h / 24);
     const a = held(t, 4);
-    const quiet = !a.heard;
+    // A flight gone silent ends on that and the day, not on its last
+    // report as if it were still coming in: its last height and speed
+    // go grey with the lamp.
+    const over = done && ending === "silent";
+    const quiet = !a.heard || over;
     const sp = held(t, 3);
     const dist = u.distance(held(t, 6).distanceKm, units).value;
     const labels = u.unitLabels(units);
@@ -636,10 +649,7 @@ export async function createReel(opts: ReelOptions): Promise<Reel> {
     ];
 
     const sunlit = dot(a.pos, sunVector(ms)) > -0.05;
-    // A flight that is over ends on that, not on its last report as if
-    // it were still coming in.
-    const over = done && meta.status === "closed" && !opts.hours;
-    hud.status = over ? "FLIGHT ENDED"
+    hud.status = over ? `LAST HEARD ${lastDay}`
       : a.heard ? "TRANSMITTING" : sunlit ? "NO SIGNAL" : "ASLEEP · NO SUN";
     hud.heard = !over && a.heard;
 
@@ -656,8 +666,10 @@ export async function createReel(opts: ReelOptions): Promise<Reel> {
     hud.end.show = smooth(chaseS + 0.5, chaseS + 1.5, t);
   }
   {
-    const live = meta.status === "live" && !opts.hours;
-    const long = days >= 2 ? `${days.toFixed(days < 10 ? 1 : 0)} days` : `${Math.round(spanMs / 3600000)} hours`;
+    // Cut short, not rounded, as the clock above it is: a flight of 10.96
+    // days is not to read "10 d" and "in 11 days" on the one frame.
+    const long = days >= 2 ? `${Math.floor(days * 10) / 10} days`
+      : `${Math.floor(spanMs / 3600000)} hours`;
     hud.end.figure = fmt(total.value);
     hud.end.unit = total.unit === "mi" ? "miles" : "km";
     // The furthest it has got, as the dashboard's records count it
@@ -674,13 +686,15 @@ export async function createReel(opts: ReelOptions): Promise<Reel> {
     const end = find(lon, lat);
     const where = [end.feature, end.country].filter(Boolean).join(", ") || end.wide;
     hud.end.lines = [
-      { tone: "plain", text: (opts.hours ? `in its first ${long}` : `in ${long}`)
-        + (live ? " · still flying" : "") },
+      { tone: "plain", text: (ending === "cut" ? `in its first ${long}` : `in ${long}`)
+        + (ending === "flying" ? " · still flying" : "") },
       { tone: "gold", text: feat && summary
         ? `${feat[1]} ${RECORDS.find((r) => r.key === feat[0])!.fmt(summary.values[feat[0]]!, units, summary)}`
         : "" },
-      { tone: "accent", text: opts.hours || !where ? ""
-        : `${live ? "now over" : "last heard over"} ${where}` },
+      // Where it is, or was last: not for a film that stops before the
+      // flight does, whose last frame is neither.
+      { tone: "accent", text: ending === "cut" || !where ? ""
+        : `${ending === "flying" ? "now over" : "last heard over"} ${where}` },
     ];
   }
 
@@ -901,7 +915,11 @@ export async function createReel(opts: ReelOptions): Promise<Reel> {
         ctx.fillStyle = "#fde68a";
         // Not across the heading, when the pull-back carries it up there:
         // the ring is enough.
-        if (y > 0.3 * H) ctx.fillText(launchName, x + dir * 15 * line, y + 4 * line);
+        // Nor off the edge of the frame: where the place will not fit,
+        // the one word does.
+        const end = x + dir * (15 * line + ctx.measureText(launchName).width);
+        const name = end > 0.03 * W && end < 0.97 * W ? launchName : "LAUNCH";
+        if (y > 0.3 * H) ctx.fillText(name, x + dir * 15 * line, y + 4 * line);
         ctx.restore();
       }
     }

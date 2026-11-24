@@ -10,4 +10,4 @@ import "./style.css";
 // Vercel Web Analytics. Away from Vercel its script is simply not there,
 // and nothing is counted.
 inject();
-startStudio(example as unknown as { meta: FlightMeta; data: Believed });
+startStudio(example as unknown as { meta: FlightMeta; data: Believed; until?: number });

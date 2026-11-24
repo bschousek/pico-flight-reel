@@ -16,6 +16,7 @@ import { parseUtc } from "../pico/format";
 import type { Believed } from "../pico/spoof";
 import type { FlightMeta } from "../pico/types";
 import type { Units } from "../pico/units";
+import { endingOf, lastHeardMs, QUIET_MS } from "./ending";
 import { canExport, exportMp4 } from "./export";
 import {
   fetchFlight, MAX_DAYS, metaFor, parseFlightLink, type Fetched, type FlightQuery,
@@ -26,6 +27,10 @@ interface Flight {
   meta: FlightMeta;
   data: Believed;
   mine: boolean;
+  /** When the flight was read up to, and whether that was short of what
+   * was meant: what the film may say of the balloon now (ending.ts). */
+  until: number;
+  short: boolean;
   /** Said under the film when it is not the whole flight. */
   note?: string;
 }
@@ -33,7 +38,9 @@ interface Flight {
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const HOUR = 3600000;
 
-export function startStudio(exampleFlight: { meta: FlightMeta; data: Believed } | null): void {
+export function startStudio(
+  exampleFlight: { meta: FlightMeta; data: Believed; until?: number } | null,
+): void {
   const frame = $("frame");
   const stage = $("stage");
   const veil = $("veil");
@@ -109,6 +116,9 @@ export function startStudio(exampleFlight: { meta: FlightMeta; data: Believed } 
         spoofed: flight.data.spoofed,
         units,
         seconds,
+        // Asked afresh for each film: a page left open overnight must not
+        // go on calling yesterday's balloon flying.
+        ending: endingOf(flight.data, flight.until, flight.short),
         awaitLights: false,
         pixelRatio: 2,
         // Where the film was made, on every film made here. Not from a
@@ -140,7 +150,8 @@ export function startStudio(exampleFlight: { meta: FlightMeta; data: Believed } 
   const describe = (f: Flight) => {
     const t = f.data.track;
     const days = (parseUtc(t.at(-1)!.utc).getTime() - parseUtc(t[0]!.utc).getTime()) / (24 * HOUR);
-    const long = days >= 2 ? `${Math.round(days)} days` : `${Math.round(days * 24)} hours`;
+    // Whole days gone by, as the film's own clock counts them.
+    const long = days >= 2 ? `${Math.floor(days)} days` : `${Math.floor(days * 24)} hours`;
     const id = [f.meta.callsign, f.meta.flight_id].filter(Boolean).join(" ");
     return `${f.mine ? "" : "Example · "}${id} · ${long} · ${t.length.toLocaleString("en-US")} reports`
       + (f.note ? ` · ${f.note}` : "");
@@ -148,7 +159,12 @@ export function startStudio(exampleFlight: { meta: FlightMeta; data: Believed } 
 
   // ---- the example ----
   const example: Flight | null = exampleFlight && exampleFlight.data.track.length > 1
-    ? { ...exampleFlight, mine: false } : null;
+    // An example saved before it kept the time it was read is taken as
+    // read up to its last report.
+    ? {
+      ...exampleFlight, mine: false, short: false,
+      until: exampleFlight.until ?? lastHeardMs(exampleFlight.data),
+    } : null;
   const showExample = async () => {
     if (!example) { curtain("Enter a flight to see it here."); return; }
     curtain("Loading the example…");
@@ -194,12 +210,18 @@ export function startStudio(exampleFlight: { meta: FlightMeta; data: Believed } 
     }
     const span = parseUtc(t.at(-1)!.utc).getTime() - parseUtc(t[0]!.utc).getTime();
     if (span < 2 * HOUR) {
-      return fail(`Only ${Math.round(span / 60000)} minutes of flight so far: not yet a film. Come back once it has flown a while.`);
+      const minutes = Math.round(span / 60000);
+      // Only a balloon heard today is one to come back for.
+      return fail(Date.now() - lastHeardMs(data) < QUIET_MS
+        ? `Only ${minutes} minutes of flight so far: not yet a film. Come back once it has flown a while.`
+        : `Only ${minutes} minutes of this flight were heard: too little for a film. `
+          + "Check the channel and the launch date.");
     }
     // A short flight makes a short film, unless a length was asked for.
     if (!lengthChosen) setSeconds(span < 36 * HOUR ? 15 : 20);
     const flight: Flight = {
       meta: metaFor(q, data, flightName), data, mine: true,
+      until: data.until, short: data.short !== null,
       // A film that stops short of the flight says so, and why.
       note: data.short === "cap" ? `its first ${MAX_DAYS} days, the most this reads`
         : data.short === "error" ? `only as far as ${data.through}: wspr.live stopped answering, try again later`

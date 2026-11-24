@@ -21,6 +21,8 @@ const ACCENT = "#7dd3fc";
 const LIVE = "#34d399";
 const GOLD = "#fbbf24";
 const NIGHT = "3, 6, 13";
+/** The longest thing the status beside the callsign ever says (scene.ts). */
+const WIDEST_STATUS = "LAST HEARD NOV 30";
 
 export interface HudStat { label: string; value: string; unit: string; quiet: boolean }
 
@@ -123,12 +125,21 @@ export function paintHud(ctx: Ctx, W: number, H: number, dpr: number, s: HudStat
   // ---- the heading ----
   const left = 6.5 * u;
   const right = W - 6.5 * u;
+  // The callsign and the flight's name share their line with the status,
+  // so a long name is set smaller, to stop short of it. Room is kept for
+  // the longest status there is, whichever is showing: the name is one
+  // size from the first frame to the last.
+  ctx.font = `600 ${2.35 * u}px ${MONO}`;
+  const room = right - left - spacedWidth(ctx, WIDEST_STATUS, 0.282 * u) - 5.3 * u;
   ctx.font = `700 ${5.6 * u}px ${MONO}`;
+  const title = s.flight ? `${s.callsign} · ${s.flight}` : s.callsign;
+  const k = Math.min(1, room / spacedWidth(ctx, title, 0.448 * u));
+  ctx.font = `700 ${5.6 * u * k}px ${MONO}`;
   ctx.fillStyle = INK;
-  const callWidth = spaced(ctx, s.callsign, left, 28.7 * u, 0.448 * u);
+  const callWidth = spaced(ctx, s.callsign, left, 28.7 * u, 0.448 * u * k);
   if (s.flight) {
     ctx.fillStyle = ACCENT;
-    spaced(ctx, ` · ${s.flight}`, left + callWidth + 0.448 * u, 28.7 * u, 0.448 * u);
+    spaced(ctx, ` · ${s.flight}`, left + callWidth + 0.448 * u * k, 28.7 * u, 0.448 * u * k);
   }
   ctx.font = `600 ${2.35 * u}px ${MONO}`;
   ctx.fillStyle = "#b9c6e6";

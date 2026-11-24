@@ -35,6 +35,8 @@ if (data.short) throw new Error(`the fetch stopped short at ${data.through} (${d
 const meta = metaFor(q, data, name);
 // The launch site's name rides where the dashboard's flights carry it.
 if (place) meta.tracker = { Launched: `${meta.launch_utc?.slice(0, 16)} UTC · ${place}` };
-const { track, ghosts, spoofed } = data;
-writeFileSync(out, JSON.stringify({ asked: args, meta, data: { track, ghosts, spoofed } }) + "\n");
+// `until` is when this was read: the page needs it to tell a balloon
+// gone silent from an example that is merely some days old.
+const { track, ghosts, spoofed, until } = data;
+writeFileSync(out, JSON.stringify({ asked: args, meta, until, data: { track, ghosts, spoofed } }) + "\n");
 console.log(`wrote src/data/example.json: ${q.callsign} ${name}, ${track.length} reports to ${track.at(-1)!.utc} UTC`);

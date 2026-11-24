@@ -1,0 +1,22 @@
+{
+  "repo": "ryanmio/kr4ogh-pico",
+  "commit": "03055d48685987c280fd035164a9cf08ac8005fb",
+  "files": [
+    "analytics.ts",
+    "basemap.ts",
+    "format.ts",
+    "ghosts.ts",
+    "records.ts",
+    "speed.ts",
+    "spoof.ts",
+    "types.ts",
+    "units.ts",
+    "wspr/channels.ts",
+    "wspr/channels-20m.json",
+    "wspr/decode.ts",
+    "wspr/infer.ts",
+    "wspr/match.ts",
+    "wspr/query.ts",
+    "wspr/track.ts"
+  ]
+}

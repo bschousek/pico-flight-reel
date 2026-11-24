@@ -1,0 +1,373 @@
+/** The page: anyone's flight as a film, made and saved in their own
+ * browser.
+ *
+ * It opens on an example flight (src/data/example.json), playing. A visitor gives a callsign, a channel and a launch date (or
+ * pastes a tracker link that carries them); the flight is fetched from
+ * wspr.live (fetch.ts), played in place of the example (scene.ts), and
+ * offered as a video file (export.ts). The address then carries the
+ * flight, so a page showing a reel can be sent to someone as a link.
+ *
+ * The stage is always 540 by 960 CSS pixels at two canvas pixels each,
+ * shrunk or grown to fit by a transform: what plays is, pixel for pixel,
+ * the 1080 by 1920 that is saved.
+ */
+import { act, startAnalytics } from "../pico/analytics";
+import { parseUtc } from "../pico/format";
+import type { Believed } from "../pico/spoof";
+import type { FlightMeta } from "../pico/types";
+import type { Units } from "../pico/units";
+import { canExport, exportMp4 } from "./export";
+import {
+  fetchFlight, MAX_DAYS, metaFor, parseFlightLink, type Fetched, type FlightQuery,
+} from "./fetch";
+import { createReel, type Reel } from "./scene";
+
+interface Flight {
+  meta: FlightMeta;
+  data: Believed;
+  mine: boolean;
+  /** Said under the film when it is not the whole flight. */
+  note?: string;
+}
+
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const HOUR = 3600000;
+
+export function startStudio(exampleFlight: { meta: FlightMeta; data: Believed } | null): void {
+  const frame = $("frame");
+  const stage = $("stage");
+  const veil = $("veil");
+  const veilText = $("veil-text");
+  const veilBar = $("veil-bar");
+  const veilBack = $<HTMLButtonElement>("veil-back");
+  const caption = $("caption");
+  const form = $<HTMLFormElement>("make");
+  const link = $<HTMLInputElement>("f-link");
+  const callsign = $<HTMLInputElement>("f-callsign");
+  const channel = $<HTMLInputElement>("f-channel");
+  const from = $<HTMLInputElement>("f-from");
+  const name = $<HTMLInputElement>("f-name");
+  const go = $<HTMLButtonElement>("f-go");
+  const tools = $("tools");
+  const save = $<HTMLButtonElement>("save");
+  const saveNote = $("save-note");
+  const saving = $("saving");
+  const savingText = $("saving-text");
+  const savingBar = $("saving-bar");
+  const cancel = $<HTMLButtonElement>("cancel");
+  const saved = $("saved");
+  const download = $<HTMLAnchorElement>("download");
+  const share = $<HTMLButtonElement>("share");
+  const savedSize = $("saved-size");
+
+  startAnalytics(() => "reel");
+
+  // ---- the stage, to fit ----
+  const fit = () => stage.style.setProperty("--k", String(frame.clientWidth / 540));
+  new ResizeObserver(fit).observe(frame);
+  fit();
+
+  // ---- what is showing ----
+  let reel: Reel | null = null;
+  let slot: HTMLElement | null = null;
+  let showing: Flight | null = null;
+  /** Which request the stage belongs to: a slower one that finishes after
+   * a newer one was made is thrown away. */
+  let turn = 0;
+  let seconds = 20;
+  let units: Units = /^en-(US|LR|MM)$/.test(navigator.language) ? "imperial" : "metric";
+  let file: File | null = null;
+  let fetching: AbortController | null = null;
+  let exporting: AbortController | null = null;
+
+  const curtain = (text: string | null, progress: number | null = null, back = false) => {
+    veil.hidden = text === null;
+    veilText.textContent = text ?? "";
+    veilBar.hidden = progress === null;
+    veilBar.style.setProperty("--p", String(progress ?? 0));
+    veilBack.hidden = !back;
+  };
+
+  /** Put a flight on the stage. The reel is built in a box of its own,
+   * out of sight, and swapped in whole: the one playing stays up until
+   * its replacement has a first frame. */
+  async function show(flight: Flight): Promise<void> {
+    const my = ++turn;
+    const box = document.createElement("div");
+    box.className = "slot";
+    box.style.visibility = "hidden";
+    stage.appendChild(box);
+    let made: Reel;
+    try {
+      made = await createReel({
+        container: box,
+        meta: flight.meta,
+        track: flight.data.track,
+        ghosts: flight.data.ghosts,
+        spoofed: flight.data.spoofed,
+        units,
+        seconds,
+        awaitLights: false,
+        pixelRatio: 2,
+        // Where the film was made, on every film made here. Not from a
+        // laptop, where the address would be a port number.
+        madeWith: flight.mine && !/^(localhost|127\.|\[::1\])/.test(location.host)
+          ? `Made at ${location.host}` : undefined,
+      });
+    } catch (err) {
+      box.remove();
+      throw err;
+    }
+    if (my !== turn) {
+      made.destroy();
+      box.remove();
+      return;
+    }
+    reel?.destroy();
+    slot?.remove();
+    box.style.visibility = "";
+    reel = made;
+    slot = box;
+    showing = flight;
+    setFile(null);
+    reel.play();
+  }
+
+  const describe = (f: Flight) => {
+    const t = f.data.track;
+    const days = (parseUtc(t.at(-1)!.utc).getTime() - parseUtc(t[0]!.utc).getTime()) / (24 * HOUR);
+    const long = days >= 2 ? `${Math.round(days)} days` : `${Math.round(days * 24)} hours`;
+    const id = [f.meta.callsign, f.meta.flight_id].filter(Boolean).join(" ");
+    return `${f.mine ? "" : "Example · "}${id} · ${long} · ${t.length.toLocaleString("en-US")} reports`
+      + (f.note ? ` · ${f.note}` : "");
+  };
+
+  // ---- the example ----
+  const example: Flight | null = exampleFlight && exampleFlight.data.track.length > 1
+    ? { ...exampleFlight, mine: false } : null;
+  const showExample = async () => {
+    if (!example) { curtain("Enter a flight to see it here."); return; }
+    curtain("Loading the example…");
+    await show(example);
+    caption.textContent = describe(example);
+    curtain(null);
+    tools.hidden = true;
+  };
+
+  // ---- making one ----
+  const fail = (message: string) => {
+    go.disabled = false;
+    curtain(message, null, true);
+  };
+  veilBack.addEventListener("click", () => {
+    if (showing) curtain(null); else void showExample();
+  });
+
+  async function make(q: FlightQuery, flightName: string): Promise<void> {
+    fetching?.abort();
+    fetching = new AbortController();
+    const { signal } = fetching;
+    go.disabled = true;
+    saved.hidden = true;
+    curtain("Asking wspr.live for the flight…", 0);
+    frame.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    let data: Fetched;
+    try {
+      data = await fetchFlight(q, (p) => {
+        curtain(`Reading the flight: through ${p.through}, ${p.fixes.toLocaleString("en-US")} reports`,
+          p.done / p.total);
+      }, signal);
+    } catch (err) {
+      if (signal.aborted) return;
+      return fail(`wspr.live did not answer (${(err as Error).message}). It may be busy; try again in a minute.`);
+    }
+    if (signal.aborted) return;
+    const t = data.track;
+    if (t.length < 2) {
+      return fail(`Nothing decoded for ${q.callsign} on channel ${q.channel} from ${q.from}. `
+        + "Check the channel and the launch date. This reads 20 m trackers that send standard "
+        + "U4B telemetry (Traquito and the like).");
+    }
+    const span = parseUtc(t.at(-1)!.utc).getTime() - parseUtc(t[0]!.utc).getTime();
+    if (span < 2 * HOUR) {
+      return fail(`Only ${Math.round(span / 60000)} minutes of flight so far: not yet a film. Come back once it has flown a while.`);
+    }
+    // A short flight makes a short film, unless a length was asked for.
+    if (!lengthChosen) setSeconds(span < 36 * HOUR ? 15 : 20);
+    const flight: Flight = {
+      meta: metaFor(q, data, flightName), data, mine: true,
+      // A film that stops short of the flight says so, and why.
+      note: data.short === "cap" ? `its first ${MAX_DAYS} days, the most this reads`
+        : data.short === "error" ? `only as far as ${data.through}: wspr.live stopped answering, try again later`
+        : undefined,
+    };
+    curtain("Building the film…");
+    try {
+      await show(flight);
+    } catch (err) {
+      return fail(`The film could not be built: ${(err as Error).message}`);
+    }
+    if (signal.aborted) return;
+    curtain(null);
+    go.disabled = false;
+    tools.hidden = false;
+    caption.textContent = describe(flight);
+    const address = new URLSearchParams({ cs: q.callsign, ch: String(q.channel), from: q.from });
+    if (q.to) address.set("to", q.to);
+    if (flightName) address.set("name", flightName);
+    history.replaceState(null, "", `?${address}`);
+    act("Reel made", { days: Math.round(span / (24 * HOUR)), reports: t.length });
+  }
+
+  const query = (): FlightQuery | null => {
+    const cs = callsign.value.trim().toUpperCase();
+    const ch = Number(channel.value);
+    if (!/^[A-Z0-9/]{3,10}$/.test(cs)) { callsign.focus(); return null; }
+    if (channel.value.trim() === "" || !Number.isInteger(ch) || ch < 0 || ch > 599) {
+      channel.focus();
+      return null;
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(from.value)) { from.focus(); return null; }
+    return { callsign: cs, channel: ch, band: "20m", from: from.value, to: form.dataset.to || undefined };
+  };
+  form.addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    const q = query();
+    if (q) void make(q, name.value.trim().slice(0, 12));
+  });
+
+  /** Fill the form from a tracker link. */
+  const fill = (text: string): boolean => {
+    const found = parseFlightLink(text);
+    if (!found) return false;
+    if (found.callsign) callsign.value = found.callsign;
+    if (found.channel !== undefined) channel.value = String(found.channel);
+    if (found.from) from.value = found.from;
+    form.dataset.to = found.to ?? "";
+    return true;
+  };
+  link.addEventListener("input", () => {
+    link.classList.toggle("took", fill(link.value));
+  });
+  // A hand-edited date is no longer the link's: nor is its end.
+  from.addEventListener("input", () => { form.dataset.to = ""; });
+
+  // ---- the film's length and units ----
+  let lengthChosen = false;
+  const pick = (group: string, value: string) => {
+    for (const b of document.querySelectorAll<HTMLButtonElement>(`[data-${group}]`)) {
+      b.setAttribute("aria-pressed", String(b.dataset[group] === value));
+    }
+  };
+  function setSeconds(s: number) { seconds = s; pick("seconds", String(s)); }
+  const rebuild = async () => {
+    if (!showing || exporting) return;
+    curtain("Building the film…");
+    await show(showing);
+    curtain(null);
+  };
+  for (const b of document.querySelectorAll<HTMLButtonElement>("[data-seconds]")) {
+    b.addEventListener("click", () => {
+      lengthChosen = true;
+      setSeconds(Number(b.dataset.seconds));
+      void rebuild();
+    });
+  }
+  for (const b of document.querySelectorAll<HTMLButtonElement>("[data-units]")) {
+    b.addEventListener("click", () => {
+      units = b.dataset.units as Units;
+      pick("units", units);
+      void rebuild();
+    });
+  }
+  pick("seconds", String(seconds));
+  pick("units", units);
+
+  // ---- saving it ----
+  function setFile(next: File | null) {
+    if (download.href.startsWith("blob:")) URL.revokeObjectURL(download.href);
+    file = next;
+    saved.hidden = !next;
+    if (!next) return;
+    download.href = URL.createObjectURL(next);
+    download.download = next.name;
+    savedSize.textContent = `${(next.size / 1e6).toFixed(1)} MB · 1080 × 1920 · ${seconds} s`;
+    share.hidden = !navigator.canShare?.({ files: [next] });
+  }
+
+  void canExport().then((ok) => {
+    if (ok) return;
+    save.disabled = true;
+    saveNote.textContent = "This browser cannot encode video. Open this page in Chrome, Edge or Safari to save the film.";
+  });
+
+  save.addEventListener("click", async () => {
+    if (!reel || !showing || exporting) return;
+    exporting = new AbortController();
+    const made = reel;
+    const flight = showing;
+    tools.classList.add("busy");
+    saving.hidden = false;
+    saved.hidden = true;
+    savingBar.style.setProperty("--p", "0");
+    savingText.textContent = "Starting…";
+    // A phone that dims and sleeps mid-film stops the film.
+    const awake = await navigator.wakeLock?.request("screen").catch(() => null);
+    const started = performance.now();
+    try {
+      const blob = await exportMp4(made, {
+        signal: exporting.signal,
+        onProgress: (done, total) => {
+          savingBar.style.setProperty("--p", String(done / total));
+          const left = (performance.now() - started) / done * (total - done) / 1000;
+          savingText.textContent = `Frame ${done} of ${total}`
+            + (done > 20 ? ` · about ${left < 50 ? `${Math.ceil(left / 5) * 5} s` : `${Math.ceil(left / 60)} min`} left` : "");
+        },
+      });
+      const id = [flight.meta.callsign, flight.meta.flight_id].filter(Boolean).join("-").replace(/[^\w-]/g, "");
+      setFile(new File([blob], `${id}-flight-reel.mp4`, { type: "video/mp4" }));
+      saved.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      act("Reel saved", { seconds, mb: Math.round(blob.size / 1e6) });
+    } catch (err) {
+      if (!exporting.signal.aborted) {
+        saveNote.textContent = `The video could not be made: ${(err as Error).message}`;
+      }
+    } finally {
+      void awake?.release();
+      exporting = null;
+      saving.hidden = true;
+      tools.classList.remove("busy");
+      if (reel === made) made.play();
+    }
+  });
+  cancel.addEventListener("click", () => exporting?.abort(new Error("cancelled")));
+  share.addEventListener("click", async () => {
+    if (!file) return;
+    try {
+      await navigator.share({ files: [file] });
+      act("Reel shared");
+    } catch {
+      // Closed without sharing: nothing to say.
+    }
+  });
+
+  // ---- an address that names a flight opens on it ----
+  // It can ask for a length and units too, which is how scripts/render.mjs
+  // sets them.
+  const asked = new URLSearchParams(location.search);
+  if ([15, 20, 30].includes(Number(asked.get("s")))) {
+    lengthChosen = true;
+    setSeconds(Number(asked.get("s")));
+  }
+  if (asked.get("u") === "km" || asked.get("u") === "mi") {
+    units = asked.get("u") === "km" ? "metric" : "imperial";
+    pick("units", units);
+  }
+  if (fill(location.href) && asked.get("from") && callsign.value && channel.value) {
+    name.value = (asked.get("name") ?? "").slice(0, 12);
+    const q = query();
+    if (q) { void make(q, name.value); return; }
+  }
+  void showExample().catch((err) => curtain(`The example could not be shown: ${(err as Error).message}`));
+}
+

@@ -1,0 +1,29 @@
+{
+  "name": "flight-reel",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "check": "tsc --noEmit",
+    "render": "node scripts/render.mjs",
+    "gen:example": "tsx scripts/gen-example.ts",
+    "gen:lights": "node scripts/gen-lights.mjs",
+    "gen:places": "node scripts/gen-places.mjs",
+    "sync:pico": "node scripts/sync-pico.mjs"
+  },
+  "dependencies": {
+    "@vercel/analytics": "^2.0.1",
+    "maplibre-gl": "^6.6.0",
+    "mp4-muxer": "^5.2.2"
+  },
+  "devDependencies": {
+    "@types/node": "^26.4.0",
+    "playwright-core": "^1.62.1",
+    "tsx": "^4.23.13",
+    "typescript": "^5.9.3",
+    "vite": "^6.4.3"
+  }
+}

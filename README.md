@@ -1,0 +1,91 @@
+# Flight Reel
+
+A pico balloon's flight as a short vertical film, made in your browser.
+
+Give it a callsign, a U4B channel and a launch day (or paste a WSPR TV or
+Traquito link). It reads the flight from [wspr.live](https://wspr.live/),
+plays it back from just behind the balloon, launch to now, and saves it as
+a 1080 × 1920 MP4. Nothing is uploaded and there is no server: the flight
+is read and the video is encoded on the visitor's own device.
+
+For 20 m trackers that send standard U4B telemetry (Traquito and the like).
+
+It grew out of the [KR4OGH pico balloon dashboard](https://github.com/ryanmio/kr4ogh-pico),
+whose decoder it uses.
+
+## What is in a reel
+
+Everything on screen is the flight's own data.
+
+- **The path** is flown at one steady clock, so the balloon crosses the
+  screen at the speed it flew. It is dashed where the tracker was silent,
+  and each thin post under it is a report that was heard.
+- **The light** is where the sun was: day, dusk, night with the towns lit,
+  dawn. A solar tracker's silences are the dark stretches.
+- **Height is drawn far taller than life.** To scale, 12 km over a path of
+  thousands is flat on the ground. The drop line's ticks are real height
+  and the numbers are the real ones.
+- **The name beside the balloon** is what it is over: a country, a sea or
+  an ocean, with the feature being crossed under it. No name is up for
+  less than a third of a second.
+- **The gold ring** is the launch site. The closing view pulls back to hold
+  the whole path; for a flight that has been round the world, that is the
+  planet from over the pole with the path a ring around it.
+
+## Run it
+
+```sh
+npm install
+npm run dev        # http://localhost:5173
+npm run build      # static site in dist/
+npm run check      # types
+```
+
+A reel from the terminal, made by the page itself in a headless Chrome
+(needs the system Chrome):
+
+```sh
+npm run render -- KR4OGH 178 2026-11-11 PT02 --seconds 20 --units mi
+```
+
+It lands in `renders/`, which git ignores.
+
+An address can name the flight, so a reel can be sent to someone as a link:
+`/?cs=N0CALL&ch=123&from=2026-01-31&name=Flight+3`.
+
+## Deploy
+
+It is a static Vite site: import the repository into Vercel (or anywhere
+that serves `dist/`) with no settings. Vercel names the host for the share
+card; elsewhere set `SITE_URL=https://your.host` for the build.
+
+## How it is put together
+
+- `src/reel/` — the film. `scene.ts` is the scene on a MapLibre globe,
+  with `seek`, `play` and `capture`; `sky.ts` the light; `hud.ts` the
+  lettering, painted on the canvas so a frame is one picture;
+  `flightpath.ts` the flight as a function of time; `places.ts` the names;
+  `fetch.ts` any flight from wspr.live; `export.ts` the MP4, through the
+  browser's own encoder (WebCodecs); `studio.ts` the page.
+- `src/pico/` — the dashboard's decoder and track code, copied as they are
+  from one commit of it (`SOURCE.json`). Not edited here: a change is made
+  in the dashboard and brought over with `npm run sync:pico -- <commit>`.
+- `src/data/example.json` — the flight the page opens on, already playing,
+  so that opening the page asks nothing of wspr.live. Refresh it, or
+  change the flight, with `npm run gen:example`.
+- `src/data/places.json` — countries, seas and the big features of the
+  land, cut from Natural Earth by `npm run gen:places`.
+- `public/night-lights.jpg` — the Earth at night, from NASA's Black Marble,
+  by `npm run gen:lights`.
+
+wspr.live is a free service run by one person, with a limit of twenty
+requests a minute. A flight is fetched four days at a time, one window
+after another and paced, and kept in the browser so that coming back asks
+only for what is new. A fetch stops at 120 days.
+
+## Credits and licence
+
+MIT; see [LICENSE](LICENSE). Spots are wspr.live's. Imagery is NASA's Blue
+Marble and Black Marble, and Esri's World Imagery close to the ground.
+Place names and outlines are from Natural Earth, which is in the public
+domain.

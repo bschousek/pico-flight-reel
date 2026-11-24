@@ -1,0 +1,281 @@
+/* Flight Reel. Dark, and all of it system fonts: nothing to fetch but the
+   film. */
+* { box-sizing: border-box; }
+html {
+  background: #03060d;
+  color: #e8eefb;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  line-height: 1.5;
+  -webkit-text-size-adjust: 100%;
+}
+body { margin: 0; min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; }
+a { text-decoration: none; }
+a:hover { text-decoration: underline; }
+
+.studio {
+  --ink: #e8eefb;
+  --dim: #9fb0d6;
+  --faint: #6f7fa8;
+  --accent: #7dd3fc;
+  --gold: #fbbf24;
+  --panel: rgba(14, 22, 46, 0.72);
+  --edge: #223059;
+  --mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 30rem) auto;
+  gap: clamp(2rem, 6vw, 5.5rem);
+  justify-content: center;
+  align-content: center;
+  align-items: start;
+  padding: clamp(1.25rem, 4vh, 3rem) clamp(1.1rem, 4vw, 3rem);
+  min-height: 100vh;
+  min-height: 100dvh;
+  color: var(--ink);
+  /* Space, with the limb of a planet coming up under the film. */
+  background:
+    radial-gradient(120% 60% at 78% 118%, rgba(56, 132, 255, 0.22), rgba(56, 132, 255, 0) 60%),
+    radial-gradient(1px 1px at 12% 18%, rgba(255, 255, 255, 0.7) 50%, transparent 51%),
+    radial-gradient(1px 1px at 31% 67%, rgba(255, 255, 255, 0.45) 50%, transparent 51%),
+    radial-gradient(1.5px 1.5px at 47% 9%, rgba(200, 225, 255, 0.7) 50%, transparent 51%),
+    radial-gradient(1px 1px at 62% 41%, rgba(255, 255, 255, 0.4) 50%, transparent 51%),
+    radial-gradient(1px 1px at 86% 12%, rgba(255, 255, 255, 0.6) 50%, transparent 51%),
+    radial-gradient(1.5px 1.5px at 93% 58%, rgba(255, 236, 210, 0.6) 50%, transparent 51%),
+    radial-gradient(1px 1px at 5% 84%, rgba(255, 255, 255, 0.4) 50%, transparent 51%),
+    radial-gradient(1px 1px at 22% 38%, rgba(255, 255, 255, 0.35) 50%, transparent 51%),
+    #03060d;
+}
+
+/* A class that sets display would otherwise outrank the attribute. */
+.studio [hidden] { display: none !important; }
+
+.eyebrow {
+  margin: 0 0 0.9rem;
+  font-family: var(--mono);
+  font-size: 0.8rem;
+  font-weight: 600;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+h1 {
+  margin: 0;
+  font-size: clamp(2.1rem, 4.6vw, 3.3rem);
+  font-weight: 700;
+  line-height: 1.04;
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+}
+.lede {
+  margin: 1.1rem 0 1.6rem;
+  max-width: 34em;
+  font-size: 1.05rem;
+  line-height: 1.55;
+  color: var(--dim);
+}
+
+.card {
+  display: grid;
+  gap: 0.9rem;
+  padding: 1.15rem;
+  border: 1px solid var(--edge);
+  border-radius: 16px;
+  background: var(--panel);
+  backdrop-filter: blur(10px);
+}
+.card + .card { margin-top: 0.9rem; }
+.row { display: flex; align-items: end; gap: 0.75rem; }
+.field { flex: 1; min-width: 0; display: grid; gap: 0.35rem; }
+.field.narrow { flex: 0 0 6.6rem; }
+.field span {
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+.field em { font-style: normal; color: var(--faint); margin-left: 0.4em; }
+input {
+  width: 100%;
+  padding: 0.7rem 0.8rem;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  background: rgba(3, 6, 13, 0.6);
+  color: var(--ink);
+  font: inherit;
+  font-size: 1rem;
+  color-scheme: dark;
+}
+input::placeholder { color: #55648c; }
+input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-color: transparent; }
+#f-callsign { text-transform: uppercase; font-family: var(--mono); letter-spacing: 0.06em; }
+#f-callsign::placeholder { text-transform: none; }
+#f-link.took { border-color: #2f9e75; }
+
+button, a.primary { font: inherit; cursor: pointer; }
+.primary {
+  display: block;
+  flex: 1;
+  padding: 0.85rem 1rem;
+  border: 0;
+  border-radius: 10px;
+  background: var(--accent);
+  color: #04121f;
+  font-weight: 700;
+  font-size: 1.02rem;
+  text-align: center;
+  text-decoration: none;
+  transition: filter 0.15s, transform 0.15s;
+}
+.primary:hover { filter: brightness(1.08); text-decoration: none; }
+.primary:active { transform: translateY(1px); }
+.primary:disabled { opacity: 0.45; cursor: default; }
+.primary:focus-visible, .quiet:focus-visible, .choice button:focus-visible {
+  outline: 2px solid #fff; outline-offset: 2px;
+}
+.quiet {
+  padding: 0.35rem 0.75rem;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  background: none;
+  color: var(--dim);
+  font-size: 0.9rem;
+}
+.quiet:hover { color: var(--ink); border-color: #3a4c82; }
+.fine { margin: 0; font-size: 0.8rem; line-height: 1.5; color: var(--faint); }
+
+.choices { display: flex; flex-wrap: wrap; gap: 0.8rem 1.4rem; }
+.choice { display: flex; align-items: center; gap: 0.3rem; }
+.choice span {
+  margin-right: 0.35rem;
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+.choice button {
+  padding: 0.4rem 0.7rem;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  background: none;
+  color: var(--dim);
+  font-size: 0.9rem;
+  font-variant-numeric: tabular-nums;
+}
+.choice button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); background: rgba(125, 211, 252, 0.08); }
+.tools.busy .choices, .tools.busy #save, .tools.busy #save-note { display: none; }
+
+.bar {
+  height: 6px;
+  border-radius: 3px;
+  background: rgba(125, 211, 252, 0.16);
+  overflow: hidden;
+}
+.bar::after {
+  content: "";
+  display: block;
+  height: 100%;
+  width: calc(var(--p, 0) * 100%);
+  border-radius: 3px;
+  background: var(--accent);
+  transition: width 0.25s linear;
+}
+.saving { display: grid; gap: 0.6rem; }
+.saving p { margin: 0; display: flex; align-items: center; justify-content: space-between; gap: 1rem;
+  font-size: 0.92rem; font-variant-numeric: tabular-nums; }
+.saved .done { margin: 0; font-size: 1.15rem; font-weight: 650; }
+.saved .after { margin: 0.2rem 0 0; font-size: 0.9rem; line-height: 1.5; color: var(--dim); }
+.studio a { color: var(--accent); }
+.studio a.primary { color: #04121f; }
+
+.credits {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem 1.1rem;
+  margin-top: 1.4rem;
+  font-size: 0.76rem;
+  color: var(--faint);
+}
+.credits a { color: var(--dim); }
+
+.pitch { align-self: center; }
+/* The film: a phone's worth of it, as tall as the window allows, and
+   staying put while the column beside it grows and scrolls. */
+.screen {
+  display: grid;
+  justify-items: center;
+  gap: 0.8rem;
+  position: sticky;
+  top: max(1.25rem, (100vh - min(82vh, 52rem) - 2.2rem) / 2);
+  top: max(1.25rem, (100dvh - min(82dvh, 52rem) - 2.2rem) / 2);
+}
+.frame {
+  position: relative;
+  height: min(82vh, 52rem);
+  height: min(82dvh, 52rem);
+  aspect-ratio: 9 / 16;
+  border-radius: clamp(18px, 2.4vw, 30px);
+  overflow: hidden;
+  background: #03060d;
+  box-shadow:
+    0 0 0 1px #24325c,
+    0 0 0 7px rgba(10, 16, 34, 0.9),
+    0 0 0 8px #1a2547,
+    0 30px 90px -20px rgba(56, 132, 255, 0.35),
+    0 10px 40px rgba(0, 0, 0, 0.6);
+}
+#stage {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 540px;
+  height: 960px;
+  transform-origin: 0 0;
+  transform: scale(var(--k, 1));
+}
+#stage .slot { position: absolute; inset: 0; }
+.veil {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 12%;
+  background: rgba(3, 6, 13, 0.78);
+  backdrop-filter: blur(6px);
+  text-align: center;
+}
+.veil[hidden] { display: none; }
+.veil-in { display: grid; gap: 1rem; justify-items: center; width: 100%; }
+.veil p { margin: 0; font-size: 1rem; line-height: 1.5; color: var(--ink); text-wrap: balance; }
+.veil .bar { width: 100%; }
+.caption {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 0.7rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--faint);
+  text-align: center;
+  text-wrap: balance;
+}
+
+@media (max-width: 880px) {
+  .studio {
+    grid-template-columns: minmax(0, 34rem);
+    align-items: start;
+    gap: 1.6rem;
+  }
+  /* The film first, in the first screenful: it is the reason to fill in
+     the form under it. */
+  .pitch { display: contents; }
+  .eyebrow { order: 1; margin-bottom: -1.1rem; }
+  h1 { order: 2; font-size: 1.9rem; }
+  .screen { order: 3; position: static; }
+  .lede { order: 4; margin: -0.4rem 0 0; font-size: 1rem; }
+  #make { order: 5; }
+  #tools { order: 6; margin-top: -0.7rem; }
+  #saved { order: 7; margin-top: -0.7rem; }
+  .credits { order: 8; margin-top: 0; }
+  .frame { height: auto; width: min(100%, 62dvh * 9 / 16); }
+}

@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Flight Reel: your pico balloon&rsquo;s flight as a film</title>
+    <meta name="description" content="Enter a callsign and a channel. Watch the flight from just behind the balloon, launch to now, and save it as a video. Free, and made in your browser." />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="canonical" href="__SITE_URL__/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="Flight Reel: your pico balloon&rsquo;s flight as a film" />
+    <meta property="og:description" content="Enter a callsign and a channel. Watch the flight from just behind the balloon, and save it as a video. Free, and made in your browser." />
+    <meta property="og:url" content="__SITE_URL__/" />
+    <meta property="og:image" content="__SITE_URL__/og.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="A clear balloon high over a continent at night, its towns lit, the planet&rsquo;s edge curving across the top." />
+    <meta name="twitter:card" content="summary_large_image" />
+    <!-- Leave the owner out of the analytics: open the page once with
+         ?notrack=1 in each browser you use, ?notrack=0 to be counted
+         again. Inline, so it is in place before the analytics starts. -->
+    <script>
+      try {
+        var nt = new URLSearchParams(location.search).get("notrack");
+        if (nt === "1") localStorage.setItem("notrack", "1");
+        if (nt === "0") localStorage.removeItem("notrack");
+        if (localStorage.getItem("notrack")) {
+          window.webAnalyticsBeforeSend = function () { return null; };
+        }
+      } catch (e) {}
+    </script>
+  </head>
+  <body>
+    <div class="studio" id="studio">
+      <section class="pitch">
+        <p class="eyebrow">Flight Reel</p>
+        <h1>Your balloon&rsquo;s flight, as&nbsp;a&nbsp;film.</h1>
+        <p class="lede">
+          Give it a callsign and a channel. It reads the flight from wspr.live
+          and plays it back from just behind the balloon: the real ground, the
+          real daylight, at the speed it flew. Then save it as a video.
+        </p>
+
+        <form id="make" class="card" novalidate>
+          <label class="field wide">
+            <span>Paste a tracker link <em>optional</em></span>
+            <input id="f-link" type="url" inputmode="url" autocomplete="off" spellcheck="false"
+              placeholder="A WSPR TV or Traquito address fills in the rest" />
+          </label>
+          <div class="row">
+            <label class="field">
+              <span>Callsign</span>
+              <input id="f-callsign" type="text" required autocomplete="off" autocapitalize="characters"
+                spellcheck="false" maxlength="10" placeholder="N0CALL" />
+            </label>
+            <label class="field narrow">
+              <span>Channel</span>
+              <input id="f-channel" type="number" required min="0" max="599" step="1" inputmode="numeric"
+                placeholder="0–599" />
+            </label>
+          </div>
+          <div class="row">
+            <label class="field">
+              <span>Launch day <em>UTC</em></span>
+              <input id="f-from" type="date" required />
+            </label>
+            <label class="field">
+              <span>Name <em>optional</em></span>
+              <input id="f-name" type="text" autocomplete="off" spellcheck="false" maxlength="12"
+                placeholder="e.g. Flight 3" />
+            </label>
+          </div>
+          <button id="f-go" class="primary" type="submit">Make my reel</button>
+          <p class="fine">
+            For 20&nbsp;m trackers that send standard U4B telemetry, Traquito and the like.
+            Nothing is uploaded: the flight is read and the film is made on your own device.
+          </p>
+        </form>
+
+        <div id="tools" class="card tools" hidden>
+          <div class="choices">
+            <div class="choice" role="group" aria-label="Length of the film">
+              <span>Length</span>
+              <button type="button" data-seconds="15">15 s</button>
+              <button type="button" data-seconds="20">20 s</button>
+              <button type="button" data-seconds="30">30 s</button>
+            </div>
+            <div class="choice" role="group" aria-label="Units">
+              <span>Units</span>
+              <button type="button" data-units="imperial">mi</button>
+              <button type="button" data-units="metric">km</button>
+            </div>
+          </div>
+          <button id="save" class="primary" type="button">Save as a video</button>
+          <p id="save-note" class="fine">A 1080 × 1920 MP4, ready for Instagram, made right here. It takes a minute or two.</p>
+          <div id="saving" class="saving" hidden>
+            <div id="saving-bar" class="bar"></div>
+            <p><span id="saving-text" aria-live="polite"></span> <button id="cancel" type="button" class="quiet">Cancel</button></p>
+            <p class="fine">Keep this tab in front while it works.</p>
+          </div>
+        </div>
+
+        <div id="saved" class="card saved" hidden>
+          <p class="done">Your film is ready.</p>
+          <p id="saved-size" class="fine"></p>
+          <div class="row">
+            <button id="share" class="primary" type="button" hidden>Share</button>
+            <a id="download" class="primary" href="#">Download</a>
+          </div>
+          <p class="after">
+            This is one ham&rsquo;s spare-time project, and free. If it made you smile, you can
+            <a href="https://venmo.com/u/ryanmio" rel="noopener">chip in on Venmo</a> toward what it cost to build.
+          </p>
+          <p class="after">
+            Want a flight live, with a map, charts and alerts on your phone? The
+            <a href="https://github.com/ryanmio/kr4ogh-pico" rel="noopener">dashboard this came from</a>
+            is free to fork, one site per callsign.
+          </p>
+        </div>
+
+        <footer class="credits">
+          <span>Spots: <a href="https://wspr.live/" rel="noopener">wspr.live</a></span>
+          <span>Imagery: NASA Blue Marble &amp; Black Marble, Esri</span>
+          <span>Places: Natural Earth</span>
+          <span>By <a href="https://kr4ogh-pico.vercel.app/" rel="noopener">KR4OGH</a></span>
+          <span><a href="https://github.com/ryanmio/flight-reel" rel="noopener">Source</a></span>
+        </footer>
+      </section>
+
+      <section class="screen">
+        <div class="frame" id="frame">
+          <div id="stage"></div>
+          <div id="veil" class="veil">
+            <div class="veil-in">
+              <p id="veil-text" aria-live="polite">Loading the example…</p>
+              <div id="veil-bar" class="bar" hidden></div>
+              <button id="veil-back" class="quiet" type="button" hidden>Back</button>
+            </div>
+          </div>
+        </div>
+        <p class="caption" id="caption">&nbsp;</p>
+      </section>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

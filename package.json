@@ -5,10 +5,11 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && tsx scripts/card-check.ts && vite build",
     "preview": "vite preview",
     "check": "tsc --noEmit",
     "camera-check": "tsx scripts/camera-check.ts",
+    "card-check": "tsx scripts/card-check.ts",
     "render": "node scripts/render.mjs",
     "gen:example": "tsx scripts/gen-example.ts",
     "gen:lights": "node scripts/gen-lights.mjs",

@@ -5,7 +5,9 @@
  * pastes a tracker link that carries them); the flight is fetched from
  * wspr.live (fetch.ts), played in place of the example (scene.ts), and
  * offered as a video file (export.ts). The address then carries the
- * flight, so a page showing a reel can be sent to someone as a link.
+ * flight, so a film can be sent to someone as a link ("Copy link"): the
+ * page it opens is the film first, playing, with whose it is under it
+ * and the form put away behind "Make a reel of your flight".
  *
  * The stage is always 540 by 960 CSS pixels at two canvas pixels each,
  * shrunk or grown to fit by a transform: what plays is, pixel for pixel,
@@ -16,6 +18,7 @@ import { parseUtc } from "../pico/format";
 import type { Believed } from "../pico/spoof";
 import type { FlightMeta } from "../pico/types";
 import type { Units } from "../pico/units";
+import { flightCard } from "./card";
 import { endingOf, lastHeardMs, QUIET_MS } from "./ending";
 import { canExport, exportMp4 } from "./export";
 import {
@@ -66,6 +69,12 @@ export function startStudio(
   const download = $<HTMLAnchorElement>("download");
   const share = $<HTMLButtonElement>("share");
   const savedSize = $("saved-size");
+  const root = $("studio");
+  const headline = $("headline");
+  const lede = $("lede");
+  const own = $("own");
+  const ownGo = $<HTMLButtonElement>("own-go");
+  const pitch = { title: document.title, headline: headline.innerHTML, lede: lede.innerHTML };
 
   startAnalytics(() => "reel");
 
@@ -88,6 +97,90 @@ export function startStudio(
     ? Number(new URLSearchParams(location.search).get("at")) || 0 : null;
   let fetching: AbortController | null = null;
   let exporting: AbortController | null = null;
+  /** The flight on the stage, if it is one that was asked for: what a
+   * link to this film has to name. */
+  let made: { q: FlightQuery; name: string } | null = null;
+  let lengthChosen = false;
+  let unitsChosen = false;
+
+  // ---- a link to this film ----
+  /** The address of the film showing. It carries a length or units only
+   * if someone chose them: left alone, a short flight gets its short
+   * film and a reader their own units. */
+  const address = (): URLSearchParams | null => {
+    if (!made) return null;
+    const { q } = made;
+    const a = new URLSearchParams({ cs: q.callsign, ch: String(q.channel), from: q.from });
+    if (q.to) a.set("to", q.to);
+    if (made.name) a.set("name", made.name);
+    if (lengthChosen) a.set("s", String(seconds));
+    if (unitsChosen) a.set("u", units === "metric" ? "km" : "mi");
+    return a;
+  };
+  const setAddress = () => {
+    const a = address();
+    if (a) history.replaceState(null, "", `?${a}`);
+  };
+  /** For a browser that keeps its clipboard from a page's script. */
+  const copyByHand = (text: string): boolean => {
+    const box = document.createElement("textarea");
+    box.value = text;
+    box.style.cssText = "position:fixed;opacity:0";
+    document.body.appendChild(box);
+    box.select();
+    let ok = false;
+    try { ok = document.execCommand("copy"); } catch { /* not allowed */ }
+    box.remove();
+    return ok;
+  };
+  for (const button of document.querySelectorAll<HTMLButtonElement>("[data-copy-link]")) {
+    const label = button.textContent ?? "";
+    let back = 0;
+    button.addEventListener("click", async () => {
+      const a = address();
+      if (!a) return;
+      const url = `${location.origin}${location.pathname}?${a}`;
+      const ok = await navigator.clipboard?.writeText(url).then(() => true, () => false) || copyByHand(url);
+      button.textContent = ok ? "Link copied" : "Copy it from the address bar";
+      button.classList.toggle("done", ok);
+      clearTimeout(back);
+      back = window.setTimeout(() => {
+        button.textContent = label;
+        button.classList.remove("done");
+      }, 2400);
+      if (ok) act("Reel link copied");
+    });
+  }
+
+  // ---- come by a link ----
+  /** The page for someone sent a film: the film, and whose it is. */
+  const watch = (id: string) => {
+    root.classList.add("watching");
+    headline.textContent = `${id}’s flight, as a film.`;
+    lede.textContent = "Played back from just behind the balloon: the real ground, "
+      + "the real daylight, at the speed it flew.";
+    form.hidden = true;
+    own.hidden = false;
+  };
+  /** And back to the page for making one. */
+  const unwatch = (): boolean => {
+    if (!root.classList.contains("watching")) return false;
+    root.classList.remove("watching");
+    headline.innerHTML = pitch.headline;
+    lede.innerHTML = pitch.lede;
+    form.hidden = false;
+    own.hidden = true;
+    return true;
+  };
+  ownGo.addEventListener("click", () => {
+    unwatch();
+    // Theirs to fill in: the flight they were sent is not their own.
+    form.reset();
+    form.dataset.to = "";
+    link.classList.remove("took");
+    form.scrollIntoView({ behavior: "smooth", block: "center" });
+    link.focus({ preventScroll: true });
+  });
 
   const curtain = (text: string | null, progress: number | null = null, back = false) => {
     veil.hidden = text === null;
@@ -169,6 +262,8 @@ export function startStudio(
     if (!example) { curtain("Enter a flight to see it here."); return; }
     curtain("Loading the example…");
     await show(example);
+    made = null;
+    document.title = pitch.title;
     caption.textContent = describe(example);
     curtain(null);
     tools.hidden = true;
@@ -177,6 +272,9 @@ export function startStudio(
   // ---- making one ----
   const fail = (message: string) => {
     go.disabled = false;
+    // A link that came to nothing leaves its flight in the form, to be
+    // put right.
+    unwatch();
     curtain(message, null, true);
   };
   veilBack.addEventListener("click", () => {
@@ -238,11 +336,13 @@ export function startStudio(
     go.disabled = false;
     tools.hidden = false;
     caption.textContent = describe(flight);
-    const address = new URLSearchParams({ cs: q.callsign, ch: String(q.channel), from: q.from });
-    if (q.to) address.set("to", q.to);
-    if (flightName) address.set("name", flightName);
-    history.replaceState(null, "", `?${address}`);
-    act("Reel made", { days: Math.round(span / (24 * HOUR)), reports: t.length });
+    made = { q, name: flightName };
+    setAddress();
+    document.title = `${flightCard(address()!)?.id ?? q.callsign} · Flight Reel`;
+    act("Reel made", {
+      days: Math.round(span / (24 * HOUR)), reports: t.length,
+      by: root.classList.contains("watching") ? "link" : "form",
+    });
   }
 
   const query = (): FlightQuery | null => {
@@ -279,7 +379,6 @@ export function startStudio(
   from.addEventListener("input", () => { form.dataset.to = ""; });
 
   // ---- the film's length and units ----
-  let lengthChosen = false;
   const pick = (group: string, value: string) => {
     for (const b of document.querySelectorAll<HTMLButtonElement>(`[data-${group}]`)) {
       b.setAttribute("aria-pressed", String(b.dataset[group] === value));
@@ -296,13 +395,16 @@ export function startStudio(
     b.addEventListener("click", () => {
       lengthChosen = true;
       setSeconds(Number(b.dataset.seconds));
+      setAddress();
       void rebuild();
     });
   }
   for (const b of document.querySelectorAll<HTMLButtonElement>("[data-units]")) {
     b.addEventListener("click", () => {
       units = b.dataset.units as Units;
+      unitsChosen = true;
       pick("units", units);
+      setAddress();
       void rebuild();
     });
   }
@@ -387,12 +489,17 @@ export function startStudio(
   }
   if (asked.get("u") === "km" || asked.get("u") === "mi") {
     units = asked.get("u") === "km" ? "metric" : "imperial";
+    unitsChosen = true;
     pick("units", units);
   }
   if (fill(location.href) && asked.get("from") && callsign.value && channel.value) {
     name.value = (asked.get("name") ?? "").slice(0, 12);
     const q = query();
-    if (q) { void make(q, name.value); return; }
+    if (q) {
+      watch([q.callsign, name.value.trim()].filter(Boolean).join(" "));
+      void make(q, name.value.trim());
+      return;
+    }
   }
   void showExample().catch((err) => curtain(`The example could not be shown: ${(err as Error).message}`));
 }

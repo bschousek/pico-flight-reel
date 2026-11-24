@@ -133,6 +133,31 @@ button, a.primary { font: inherit; cursor: pointer; }
 .primary:focus-visible, .quiet:focus-visible, .choice button:focus-visible {
   outline: 2px solid #fff; outline-offset: 2px;
 }
+.second {
+  flex: 0 0 auto;
+  padding: 0.85rem 1rem;
+  border: 1px solid #3a4c82;
+  border-radius: 10px;
+  background: rgba(125, 211, 252, 0.06);
+  color: var(--ink);
+  font-weight: 650;
+  font-size: 1.02rem;
+  transition: border-color 0.15s, color 0.15s;
+}
+.second:hover, .second.done { border-color: var(--accent); color: var(--accent); }
+.second:focus-visible, .inline:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.row.actions { align-items: stretch; }
+.inline {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font-size: inherit;
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+.own p { margin: 0; font-size: 0.95rem; line-height: 1.5; color: var(--dim); }
+.own .second { justify-self: start; }
 .quiet {
   padding: 0.35rem 0.75rem;
   border: 1px solid var(--edge);
@@ -164,7 +189,7 @@ button, a.primary { font: inherit; cursor: pointer; }
   font-variant-numeric: tabular-nums;
 }
 .choice button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); background: rgba(125, 211, 252, 0.08); }
-.tools.busy .choices, .tools.busy #save, .tools.busy #save-note { display: none; }
+.tools.busy .choices, .tools.busy .actions, .tools.busy #save-note { display: none; }
 
 .bar {
   height: 6px;
@@ -276,6 +301,13 @@ button, a.primary { font: inherit; cursor: pointer; }
   #make { order: 5; }
   #tools { order: 6; margin-top: -0.7rem; }
   #saved { order: 7; margin-top: -0.7rem; }
-  .credits { order: 8; margin-top: 0; }
+  #own { order: 8; margin-top: -0.7rem; }
+  .credits { order: 9; margin-top: 0; }
   .frame { height: auto; width: min(100%, 62dvh * 9 / 16); }
+
+  /* Come by a link to a film: the film is the page, as tall as the
+     screen has room for, and whose it is comes under it. */
+  .watching .screen { order: 2; }
+  .watching h1 { order: 3; font-size: 1.6rem; }
+  .watching .frame { width: min(100%, (100dvh - 6.2rem) * 9 / 16); }
 }

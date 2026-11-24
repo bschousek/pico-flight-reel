@@ -34,8 +34,8 @@
     <div class="studio" id="studio">
       <section class="pitch">
         <p class="eyebrow">Flight Reel</p>
-        <h1>Your balloon&rsquo;s flight, as&nbsp;a&nbsp;film.</h1>
-        <p class="lede">
+        <h1 id="headline">Your balloon&rsquo;s flight, as&nbsp;a&nbsp;film.</h1>
+        <p class="lede" id="lede">
           Give it a callsign and a channel. It reads the flight from wspr.live
           and plays it back from just behind the balloon: the real ground, the
           real daylight, at the speed it flew. Then save it as a video.
@@ -91,8 +91,14 @@
               <button type="button" data-units="metric">km</button>
             </div>
           </div>
-          <button id="save" class="primary" type="button">Save as a video</button>
-          <p id="save-note" class="fine">A 1080 × 1920 MP4, ready for Instagram, made right here. It takes a minute or two.</p>
+          <div class="row actions">
+            <button id="save" class="primary" type="button">Save as a video</button>
+            <button class="second" type="button" data-copy-link>Copy link</button>
+          </div>
+          <p id="save-note" class="fine">
+            The video is a 1080 × 1920 MP4, ready for Instagram, made right here in a minute or two.
+            The link opens this page on this film, playing.
+          </p>
           <div id="saving" class="saving" hidden>
             <div id="saving-bar" class="bar"></div>
             <p><span id="saving-text" aria-live="polite"></span> <button id="cancel" type="button" class="quiet">Cancel</button></p>
@@ -108,6 +114,10 @@
             <a id="download" class="primary" href="#">Download</a>
           </div>
           <p class="after">
+            Sending it to someone? A link is lighter than the file:
+            <button class="inline" type="button" data-copy-link>Copy link</button>
+          </p>
+          <p class="after">
             This is one ham&rsquo;s spare-time project, and free. If it made you smile, you can
             <a href="https://venmo.com/u/ryanmio" rel="noopener">chip in on Venmo</a> toward what it cost to build.
           </p>
@@ -116,6 +126,13 @@
             <a href="https://github.com/ryanmio/kr4ogh-pico" rel="noopener">dashboard this came from</a>
             is free to fork, one site per callsign.
           </p>
+        </div>
+
+        <!-- Shown to someone who came by a link to a film, in place of
+             the form. -->
+        <div id="own" class="card own" hidden>
+          <p>Flown a balloon of your own? Any 20&nbsp;m tracker that sends standard U4B telemetry will do.</p>
+          <button id="own-go" class="second" type="button">Make a reel of your flight</button>
         </div>
 
         <footer class="credits">

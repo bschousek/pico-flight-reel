@@ -63,8 +63,22 @@ npm run render -- KR4OGH 178 2026-11-11 PT02 --seconds 20 --units mi
 
 It lands in `renders/`, which git ignores.
 
-An address can name the flight, so a reel can be sent to someone as a link:
-`/?cs=N0CALL&ch=123&from=2026-01-31&name=Flight+3`.
+## Send a film as a link
+
+An address can name the flight, so a film can be sent to someone as a
+link instead of a file: `/?cs=N0CALL&ch=123&from=2026-01-31&name=Flight+3`.
+"Copy link", beside "Save as a video", copies it, with the length and
+units if they were chosen (`&s=30&u=km`).
+
+Whoever opens it gets the film first, playing, with whose flight it is
+under it and the form put away behind "Make a reel of your flight". Their
+browser reads the flight from wspr.live there and then, so nothing is
+stored anywhere, a long flight takes a while to start, and a balloon
+still flying is shown as far as it has got that day. A link with an end
+date (`&to=2026-02-14`) is the same film every time.
+
+On Vercel the link has a card of its own where it is pasted, with the
+flight in its title (`middleware.ts`); the picture is the site's.
 
 ## Deploy
 
@@ -72,13 +86,19 @@ It is a static Vite site: import the repository into Vercel (or anywhere
 that serves `dist/`) with no settings. Vercel names the host for the share
 card; elsewhere set `SITE_URL=https://your.host` for the build.
 
+The one thing that is not a static file is `middleware.ts`, which Vercel
+runs before the page is served, to give a flight's link its own card.
+Anywhere else it does nothing and every link shows the site's card; the
+links themselves work the same. `npm run card-check`, part of the build,
+fails if the page's tags stop matching what it rewrites.
+
 ## How it is put together
 
 - `src/reel/` — the film. `scene.ts` is the scene on a MapLibre globe,
   with `seek`, `play` and `capture`; `sky.ts` the light; `hud.ts` the
   lettering, painted on the canvas so a frame is one picture;
   `flightpath.ts` the flight as a function of time; `places.ts` the names;
-  `fetch.ts` any flight from wspr.live; `ending.ts` what a film may say of
+  `fetch.ts` any flight from wspr.live; `card.ts` what a link to a flight says of itself; `ending.ts` what a film may say of
   the balloon now; `export.ts` the MP4, through the
   browser's own encoder (WebCodecs); `studio.ts` the page.
 - `src/pico/` — the dashboard's decoder and track code, copied as they are

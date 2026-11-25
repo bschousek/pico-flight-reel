@@ -3,3 +3,4 @@ dist/
 renders/
 .vercel/
 .DS_Store
+.env*

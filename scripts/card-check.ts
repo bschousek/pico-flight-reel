@@ -20,6 +20,16 @@ const fail = (why: string): never => {
   console.error(`card-check: ${why}`);
   process.exit(1);
 };
+
+// Vercel runs the middleware and what it imports as plain Node modules,
+// unbundled: an import with no ".js" on it loads here and in the page,
+// and takes the whole site down there (it did, once).
+for (const file of ["../middleware.ts", "../src/reel/card.ts"]) {
+  const source = readFileSync(new URL(file, import.meta.url), "utf8");
+  for (const [, path] of source.matchAll(/^\s*(?:import|export)\b[^"']*["'](\.[^"']*)["']/gm)) {
+    if (!path!.endsWith(".js")) fail(`${file} imports "${path}": it needs its ".js" to load on Vercel`);
+  }
+}
 const ask = (query: string) => middleware(new Request(`https://reel.example/${query}`));
 
 // The page itself, and an address that names no flight, are left alone.

@@ -192,12 +192,39 @@ function aim(p: Pose, heightPx: number): {
   // height subtends the field of view.
   const eyePx = 0.5 * heightPx / Math.tan(FOV_DEG * RAD / 2);
   const zoom = Math.log2(eyePx * 2 * Math.PI * Math.cos(lat * RAD) / (512 * dist));
+  // From straight above there is no way the eye is facing, and what is
+  // left of these two is rounding: north is up, not whatever the noise
+  // says.
+  const along = -dot(v, north);
+  const across = -dot(v, east);
   return {
     center: [lng, lat],
     zoom,
-    bearing: Math.atan2(-dot(v, east), -dot(v, north)) / RAD,
+    bearing: Math.hypot(along, across) < 1e-7 * dist ? 0 : Math.atan2(across, along) / RAD,
     pitch: Math.acos(Math.min(1, Math.max(-1, dot(v, p.look) / dist))) / RAD,
   };
+}
+
+/** How a pose's eye stands off from what it looks at: by what angle over
+ * the ground, and to which side, as a direction along the ground at `at`.
+ * The side is carried there from the pose's own look point the short way,
+ * as a compass needle would be; null from straight overhead, which has
+ * no side. */
+function standOff(p: Pose, at: Vec3): { angle: number; side: Vec3 | null } {
+  const flat = sub(p.eye, scale(p.look, dot(p.eye, p.look)));
+  const off = len(flat);
+  const angle = Math.atan2(off, dot(p.eye, p.look));
+  if (off < 1e-9) return { angle, side: null };
+  let side = scale(flat, 1 / off);
+  const axis = cross(p.look, at);
+  const s = len(axis);
+  if (s > 1e-9) {
+    const k = scale(axis, 1 / s);
+    const c = dot(p.look, at);
+    side = add(add(scale(side, c), scale(cross(k, side), s)), scale(k, dot(k, side) * (1 - c)));
+  }
+  // Square to the ground again, whatever the rounding did.
+  return { angle, side: norm(sub(side, scale(at, dot(side, at)))) };
 }
 
 /** Move a point on the ground `angle` radians along a direction tangent
@@ -513,9 +540,16 @@ export async function createReel(opts: ReelOptions): Promise<Reel> {
     const toBalloon = sub(end, scale(centre, dot(centre, end)));
     const near = len(toBalloon) > 1e-6
       ? norm(add(scale(south, 1 - polar), scale(norm(toBalloon), polar))) : south;
-    /** The view from `km` up, standing off by `lean` of the most it would. */
-    const poseAt = (c: Vec3, km: number, lean: number): Pose => (
-      { eye: travel(c, near, lean * Math.min(0.5, 0.4 * km / EARTH_KM)), eyeKm: km, look: c });
+    /** The view from `km` up, standing off by `lean` of the most it would.
+     * Never from straight above: which way is up is read off the way the
+     * eye stands off, and an eye that does not stand off at all turned
+     * the planet any way round, upside down as soon as not. `UPRIGHT` is
+     * as good as overhead for what it shows, and still says which way. */
+    const UPRIGHT = 0.03;
+    const poseAt = (c: Vec3, km: number, lean: number): Pose => ({
+      eye: travel(c, near, Math.max(lean, UPRIGHT) * Math.min(0.5, 0.4 * km / EARTH_KM)),
+      eyeKm: km, look: c,
+    });
 
     /** How a pose shows a point: where in the frame, or null where the
      * planet hides it or it is behind the lens. */
@@ -568,23 +602,42 @@ export async function createReel(opts: ReelOptions): Promise<Reel> {
     // A path no one view holds. From as far off as the frame makes sense
     // of, over the middle, moved towards the balloon until it at least is
     // in sight: where the flight is now is the thing a closing view owes.
+    // And clear of the closing figure if it can be, before merely in
+    // sight.
     const last = drawn.at(-1)!;
-    for (const f of [0, 0.2, 0.4, 0.6, 0.8, 1]) {
-      const p = poseAt(slerp(centre, end, f), highestKm, 0);
-      if (shows(p)(last) !== null) return p;
+    const steps = Array.from({ length: 11 }, (_, i) => i / 10);
+    for (const clear of [true, false]) {
+      for (const f of steps) {
+        const p = poseAt(slerp(centre, end, f), highestKm, 0);
+        const at = shows(p)(last);
+        if (clear ? framed(at, 0.615) : at !== null) return p;
+      }
     }
     return poseAt(end, highestKm, 0);
   })();
 
+  /** The pull-back, from the chase to the closing view. What the eye
+   * looks at goes the short way over the ground, and the eye keeps its
+   * place by it: how far off it stands, and round to which side, each
+   * going evenly from the one view's to the other's. Moving the eye
+   * itself the short way instead leaves the turn to fall out of the
+   * difference, and where the closing view is from nearly overhead that
+   * is all of it at once, in the last few frames: the planet spinning as
+   * it settles. */
   function poseAtTime(t: number): Pose {
     const chase = chasePose(t);
     const f = smooth(chaseS - COAST_S, seconds - 0.5, t);
     if (f <= 0) return chase;
-    return {
-      eye: slerp(chase.eye, revealPose.eye, f),
-      eyeKm: chase.eyeKm * Math.pow(revealPose.eyeKm / chase.eyeKm, f),
-      look: slerp(chase.look, revealPose.look, f),
-    };
+    const look = slerp(chase.look, revealPose.look, f);
+    const from = standOff(chase, look);
+    const to = standOff(revealPose, look);
+    const a = from.side ?? to.side;
+    const b = to.side ?? from.side;
+    const eyeKm = chase.eyeKm * Math.pow(revealPose.eyeKm / chase.eyeKm, f);
+    if (!a || !b) return { eye: look, eyeKm, look };
+    const turn = Math.atan2(dot(cross(a, b), look), dot(a, b)) * f;
+    const side = add(scale(a, Math.cos(turn)), scale(cross(look, a), Math.sin(turn)));
+    return { eye: travel(look, side, mix(from.angle, to.angle, f)), eyeKm, look };
   }
 
   // ---- the numbers ----

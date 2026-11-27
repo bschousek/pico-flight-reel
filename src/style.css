@@ -88,6 +88,9 @@ h1 {
 .field { flex: 1; min-width: 0; display: grid; gap: 0.35rem; }
 .field.narrow { flex: 0 0 6.6rem; }
 .field span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-family: var(--mono);
   font-size: 0.68rem;
   letter-spacing: 0.14em;
@@ -109,6 +112,10 @@ input {
 }
 /* A date field's own minimum width would push past its column. */
 input[type="date"] { min-width: 0; }
+/* iOS draws a date field centred and at its own width; make it a field
+   like the others. */
+input[type="date"] { -webkit-appearance: none; appearance: none; text-align: left; }
+input::-webkit-date-and-time-value { text-align: left; margin: 0; }
 input::placeholder { color: #55648c; }
 input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-color: transparent; }
 #f-callsign { text-transform: uppercase; font-family: var(--mono); letter-spacing: 0.06em; }
@@ -149,7 +156,8 @@ button, a.primary { font: inherit; cursor: pointer; }
 }
 .second:hover, .second.done { border-color: var(--accent); color: var(--accent); }
 .second:focus-visible, .inline:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
-.row.actions { align-items: stretch; }
+.row.actions { align-items: stretch; flex-wrap: wrap; }
+.row.actions > * { flex: 1 0 auto; }
 .inline {
   padding: 0;
   border: 0;
@@ -182,6 +190,7 @@ button, a.primary { font: inherit; cursor: pointer; }
 }
 .seg button {
   flex: 1;
+  min-width: 0;
   padding: 0.45rem 0.5rem;
   border: 0;
   border-radius: 7px;
@@ -372,11 +381,28 @@ button, a.primary { font: inherit; cursor: pointer; }
   #thanks { order: 6; margin-top: -0.7rem; }
   #own { order: 7; margin-top: -0.7rem; }
   .credits { order: 8; margin-top: 0; }
-  .frame { height: auto; width: min(100%, 62dvh * 9 / 16); }
+  .frame { height: auto; width: min(100% - 16px, 62dvh * 9 / 16); }
 
   /* Come by a link to a film: the film is the page, as tall as the
      screen has room for, and whose it is comes under it. */
   .watching .screen { order: 2; }
   .watching h1 { order: 3; font-size: 1.6rem; }
-  .watching .frame { width: min(100%, (100dvh - 6.2rem) * 9 / 16); }
+  .watching .frame { width: min(100% - 16px, (100dvh - 6.2rem) * 9 / 16); }
+  /* Leave room for the frame's bezel, drawn outside it. */
+  .watching .eyebrow { margin-bottom: -0.6rem; }
+  .caption { letter-spacing: 0.06em; }
+  .toast { left: 1rem; }
+  .toast p { flex: 1; }
+}
+
+/* A phone: one field to a line where two would crowd, and a little
+   less padding around them. */
+@media (max-width: 420px) {
+  .studio { gap: 1.4rem; }
+  .card { padding: 1rem; }
+  .fields .row:last-child { flex-direction: column; align-items: stretch; }
+  .field.narrow { flex-basis: 5.6rem; }
+  .row.options { gap: 0.6rem; }
+  .seg button { padding: 0.45rem 0.25rem; }
+  .toast { top: auto; bottom: 1rem; }
 }

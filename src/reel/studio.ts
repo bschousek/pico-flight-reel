@@ -25,6 +25,7 @@ import {
   fetchFlight, MAX_DAYS, metaFor, parseFlightLink, type Fetched, type FlightQuery,
 } from "./fetch";
 import { createReel, type Reel } from "./scene";
+import { startStar } from "./star";
 
 interface Flight {
   meta: FlightMeta;
@@ -58,6 +59,9 @@ export function startStudio(
   const from = $<HTMLInputElement>("f-from");
   const name = $<HTMLInputElement>("f-name");
   const go = $<HTMLButtonElement>("f-go");
+  const panel = $("panel");
+  const makeNote = $("make-note");
+  const thanks = $("thanks");
   const tools = $("tools");
   const save = $<HTMLButtonElement>("save");
   const saveNote = $("save-note");
@@ -77,6 +81,7 @@ export function startStudio(
   const pitch = { title: document.title, headline: headline.innerHTML, lede: lede.innerHTML };
 
   startAnalytics(() => "reel");
+  const star = startStar();
 
   // ---- the stage, to fit ----
   const fit = () => stage.style.setProperty("--k", String(frame.clientWidth / 540));
@@ -141,14 +146,17 @@ export function startStudio(
       if (!a) return;
       const url = `${location.origin}${location.pathname}?${a}`;
       const ok = await navigator.clipboard?.writeText(url).then(() => true, () => false) || copyByHand(url);
-      button.textContent = ok ? "Link copied" : "Copy it from the address bar";
+      button.textContent = ok ? "Copied" : "Copy from the address bar";
       button.classList.toggle("done", ok);
       clearTimeout(back);
       back = window.setTimeout(() => {
         button.textContent = label;
         button.classList.remove("done");
       }, 2400);
-      if (ok) act("Reel link copied");
+      if (ok) {
+        act("Reel link copied");
+        star.prompt();
+      }
     });
   }
 
@@ -157,9 +165,8 @@ export function startStudio(
   const watch = (id: string) => {
     root.classList.add("watching");
     headline.textContent = `${id}’s flight, as a film.`;
-    lede.textContent = "Played back from just behind the balloon: the real ground, "
-      + "the real daylight, at the speed it flew.";
-    form.hidden = true;
+    lede.textContent = "A replay of the flight from its WSPR spots.";
+    form.hidden = go.hidden = makeNote.hidden = true;
     own.hidden = false;
   };
   /** And back to the page for making one. */
@@ -168,7 +175,7 @@ export function startStudio(
     root.classList.remove("watching");
     headline.innerHTML = pitch.headline;
     lede.innerHTML = pitch.lede;
-    form.hidden = false;
+    form.hidden = go.hidden = makeNote.hidden = false;
     own.hidden = true;
     return true;
   };
@@ -260,13 +267,14 @@ export function startStudio(
     } : null;
   const showExample = async () => {
     if (!example) { curtain("Enter a flight to see it here."); return; }
-    curtain("Loading the example…");
+    curtain("Loading…");
     await show(example);
     made = null;
     document.title = pitch.title;
     caption.textContent = describe(example);
     curtain(null);
     tools.hidden = true;
+    panel.classList.remove("ready");
   };
 
   // ---- making one ----
@@ -286,34 +294,33 @@ export function startStudio(
     fetching = new AbortController();
     const { signal } = fetching;
     go.disabled = true;
-    saved.hidden = true;
-    curtain("Asking wspr.live for the flight…", 0);
+    setFile(null);
+    curtain("Fetching spots from wspr.live…", 0);
     frame.scrollIntoView({ behavior: "smooth", block: "nearest" });
     let data: Fetched;
     try {
       data = await fetchFlight(q, (p) => {
-        curtain(`Reading the flight: through ${p.through}, ${p.fixes.toLocaleString("en-US")} reports`,
+        curtain(`Fetching spots through ${p.through} · ${p.fixes.toLocaleString("en-US")} so far`,
           p.done / p.total);
       }, signal);
     } catch (err) {
       if (signal.aborted) return;
-      return fail(`wspr.live did not answer (${(err as Error).message}). It may be busy; try again in a minute.`);
+      return fail(`wspr.live didn’t respond (${(err as Error).message}). Try again in a minute.`);
     }
     if (signal.aborted) return;
     const t = data.track;
     if (t.length < 2) {
-      return fail(`Nothing decoded for ${q.callsign} on channel ${q.channel} from ${q.from}. `
-        + "Check the channel and the launch date. This reads 20 m trackers that send standard "
-        + "U4B telemetry (Traquito and the like).");
+      return fail(`No telemetry found for ${q.callsign} on channel ${q.channel} since ${q.from}. `
+        + "Check the channel and launch date.");
     }
     const span = parseUtc(t.at(-1)!.utc).getTime() - parseUtc(t[0]!.utc).getTime();
     if (span < 2 * HOUR) {
       const minutes = Math.round(span / 60000);
       // Only a balloon heard today is one to come back for.
       return fail(Date.now() - lastHeardMs(data) < QUIET_MS
-        ? `Only ${minutes} minutes of flight so far: not yet a film. Come back once it has flown a while.`
-        : `Only ${minutes} minutes of this flight were heard: too little for a film. `
-          + "Check the channel and the launch date.");
+        ? `Only ${minutes} minutes of data so far. Check back once it has flown longer.`
+        : `Only ${minutes} minutes of data found, not enough for a reel. `
+          + "Check the channel and launch date.");
     }
     // A short flight makes a short film, unless a length was asked for.
     if (!lengthChosen) setSeconds(span < 36 * HOUR ? 15 : 20);
@@ -321,20 +328,21 @@ export function startStudio(
       meta: metaFor(q, data, flightName), data, mine: true,
       until: data.until, short: data.short !== null,
       // A film that stops short of the flight says so, and why.
-      note: data.short === "cap" ? `its first ${MAX_DAYS} days, the most this reads`
-        : data.short === "error" ? `only as far as ${data.through}: wspr.live stopped answering, try again later`
+      note: data.short === "cap" ? `first ${MAX_DAYS} days only`
+        : data.short === "error" ? `through ${data.through} only, wspr.live stopped responding`
         : undefined,
     };
-    curtain("Building the film…");
+    curtain("Rendering…");
     try {
       await show(flight);
     } catch (err) {
-      return fail(`The film could not be built: ${(err as Error).message}`);
+      return fail(`Couldn’t build the reel: ${(err as Error).message}`);
     }
     if (signal.aborted) return;
     curtain(null);
     go.disabled = false;
     tools.hidden = false;
+    panel.classList.add("ready");
     caption.textContent = describe(flight);
     made = { q, name: flightName };
     setAddress();
@@ -387,7 +395,7 @@ export function startStudio(
   function setSeconds(s: number) { seconds = s; pick("seconds", String(s)); }
   const rebuild = async () => {
     if (!showing || exporting) return;
-    curtain("Building the film…");
+    curtain("Rendering…");
     await show(showing);
     curtain(null);
   };
@@ -415,18 +423,21 @@ export function startStudio(
   function setFile(next: File | null) {
     if (download.href.startsWith("blob:")) URL.revokeObjectURL(download.href);
     file = next;
-    saved.hidden = !next;
+    saved.hidden = download.hidden = thanks.hidden = !next;
+    save.hidden = !!next;
+    share.hidden = true;
     if (!next) return;
     download.href = URL.createObjectURL(next);
     download.download = next.name;
-    savedSize.textContent = `${(next.size / 1e6).toFixed(1)} MB · 1080 × 1920 · ${seconds} s`;
+    savedSize.textContent = `${(next.size / 1e6).toFixed(1)} MB · 1080×1920 · ${seconds}s`;
     share.hidden = !navigator.canShare?.({ files: [next] });
   }
 
   void canExport().then((ok) => {
     if (ok) return;
     save.disabled = true;
-    saveNote.textContent = "This browser cannot encode video. Open this page in Chrome, Edge or Safari to save the film.";
+    saveNote.textContent = "This browser can’t export video. Try Chrome, Edge or Safari.";
+    saveNote.hidden = false;
   });
 
   save.addEventListener("click", async () => {
@@ -434,9 +445,9 @@ export function startStudio(
     exporting = new AbortController();
     const made = reel;
     const flight = showing;
-    tools.classList.add("busy");
+    panel.classList.add("busy");
     saving.hidden = false;
-    saved.hidden = true;
+    saveNote.hidden = true;
     savingBar.style.setProperty("--p", "0");
     savingText.textContent = "Starting…";
     // A phone that dims and sleeps mid-film stops the film.
@@ -458,13 +469,14 @@ export function startStudio(
       act("Reel saved", { seconds, mb: Math.round(blob.size / 1e6) });
     } catch (err) {
       if (!exporting.signal.aborted) {
-        saveNote.textContent = `The video could not be made: ${(err as Error).message}`;
+        saveNote.textContent = `Export failed: ${(err as Error).message}`;
+        saveNote.hidden = false;
       }
     } finally {
       void awake?.release();
       exporting = null;
       saving.hidden = true;
-      tools.classList.remove("busy");
+      panel.classList.remove("busy");
       if (reel === made) made.play();
     }
   });
@@ -501,6 +513,6 @@ export function startStudio(
       return;
     }
   }
-  void showExample().catch((err) => curtain(`The example could not be shown: ${(err as Error).message}`));
+  void showExample().catch((err) => curtain(`Couldn’t load the example: ${(err as Error).message}`));
 }
 

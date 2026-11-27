@@ -4,12 +4,12 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Flight Reel: your pico balloon&rsquo;s flight as a film</title>
-    <meta name="description" content="Enter a callsign and a channel. Watch the flight from just behind the balloon, from launch to its latest report, and save it as a video. Free, and made in your browser." />
+    <meta name="description" content="Replay a pico balloon flight from its WSPR spots and save it as a vertical video. Free, and runs in your browser." />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="canonical" href="__SITE_URL__/" />
     <meta property="og:type" content="website" />
     <meta property="og:title" content="Flight Reel: your pico balloon&rsquo;s flight as a film" />
-    <meta property="og:description" content="Enter a callsign and a channel. Watch the flight from just behind the balloon, and save it as a video. Free, and made in your browser." />
+    <meta property="og:description" content="Replay a pico balloon flight from its WSPR spots and save it as a vertical video. Free, and runs in your browser." />
     <meta property="og:url" content="__SITE_URL__/" />
     <meta property="og:image" content="__SITE_URL__/og.jpg" />
     <meta property="og:image:width" content="1200" />
@@ -32,115 +32,119 @@
   </head>
   <body>
     <div class="studio" id="studio">
+      <div id="star-toast" class="toast" role="status" hidden>
+        <p>Enjoying Flight Reel? A star on GitHub helps.</p>
+        <a data-star class="second small" href="https://github.com/ryanmio/flight-reel" target="_blank" rel="noopener">&#9733; Star</a>
+        <button id="star-toast-close" class="close" type="button" aria-label="Dismiss">&times;</button>
+      </div>
       <section class="pitch">
         <p class="eyebrow">Flight Reel</p>
         <h1 id="headline">Your balloon&rsquo;s flight, as&nbsp;a&nbsp;film.</h1>
         <p class="lede" id="lede">
-          Give it a callsign and a channel. It reads the flight from wspr.live
-          and plays it back from just behind the balloon: the real ground, the
-          real daylight, at the speed it flew. Then save it as a video.
+          Replay a pico balloon flight from its WSPR spots, over the real terrain
+          and daylight, and save it as a vertical video.
         </p>
 
-        <form id="make" class="card" novalidate>
-          <label class="field wide">
-            <span>Paste a tracker link <em>optional</em></span>
-            <input id="f-link" type="url" inputmode="url" autocomplete="off" spellcheck="false"
-              placeholder="A WSPR TV or Traquito address fills in the rest" />
-          </label>
-          <div class="row">
+        <div id="panel" class="card panel">
+          <form id="make" class="fields" novalidate>
             <label class="field">
-              <span>Callsign</span>
-              <input id="f-callsign" type="text" required autocomplete="off" autocapitalize="characters"
-                spellcheck="false" maxlength="10" placeholder="N0CALL" />
+              <span>Tracker link <em>optional</em></span>
+              <input id="f-link" type="url" inputmode="url" autocomplete="off" spellcheck="false"
+                placeholder="WSPR TV or Traquito URL" />
             </label>
-            <label class="field narrow">
-              <span>Channel</span>
-              <input id="f-channel" type="number" required min="0" max="599" step="1" inputmode="numeric"
-                placeholder="0–599" />
-            </label>
-          </div>
-          <div class="row">
-            <label class="field">
-              <span>Launch day <em>UTC</em></span>
-              <input id="f-from" type="date" required />
-            </label>
-            <label class="field">
-              <span>Name <em>optional</em></span>
-              <input id="f-name" type="text" autocomplete="off" spellcheck="false" maxlength="12"
-                placeholder="e.g. Flight 3" />
-            </label>
-          </div>
-          <button id="f-go" class="primary" type="submit">Make my reel</button>
-          <p class="fine">
-            For 20&nbsp;m trackers that send standard U4B telemetry, Traquito and the like.
-            Nothing is uploaded: the flight is read and the film is made on your own device.
-          </p>
-        </form>
+            <div class="row">
+              <label class="field">
+                <span>Callsign</span>
+                <input id="f-callsign" type="text" required autocomplete="off" autocapitalize="characters"
+                  spellcheck="false" maxlength="10" placeholder="N0CALL" />
+              </label>
+              <label class="field narrow">
+                <span>Channel</span>
+                <input id="f-channel" type="number" required min="0" max="599" step="1" inputmode="numeric"
+                  placeholder="0–599" />
+              </label>
+            </div>
+            <div class="row">
+              <label class="field">
+                <span>Launch date <em>UTC</em></span>
+                <input id="f-from" type="date" required />
+              </label>
+              <label class="field">
+                <span>Name <em>optional</em></span>
+                <input id="f-name" type="text" autocomplete="off" spellcheck="false" maxlength="12"
+                  placeholder="e.g. Flight 3" />
+              </label>
+            </div>
+          </form>
 
-        <div id="tools" class="card tools" hidden>
-          <div class="choices">
-            <div class="choice" role="group" aria-label="Length of the film">
-              <span>Length</span>
-              <button type="button" data-seconds="15">15 s</button>
-              <button type="button" data-seconds="20">20 s</button>
-              <button type="button" data-seconds="30">30 s</button>
+          <div class="row options">
+            <div class="field">
+              <span id="l-length">Length</span>
+              <div class="seg" role="group" aria-labelledby="l-length">
+                <button type="button" data-seconds="15">15s</button>
+                <button type="button" data-seconds="20">20s</button>
+                <button type="button" data-seconds="30">30s</button>
+              </div>
             </div>
-            <div class="choice" role="group" aria-label="Units">
-              <span>Units</span>
-              <button type="button" data-units="imperial">mi</button>
-              <button type="button" data-units="metric">km</button>
+            <div class="field">
+              <span id="l-units">Units</span>
+              <div class="seg" role="group" aria-labelledby="l-units">
+                <button type="button" data-units="imperial">mi</button>
+                <button type="button" data-units="metric">km</button>
+              </div>
             </div>
           </div>
-          <div class="row actions">
-            <button id="save" class="primary" type="button">Save as a video</button>
-            <button class="second" type="button" data-copy-link>Copy link</button>
-          </div>
-          <p id="save-note" class="fine">
-            The video is a 1080 × 1920 MP4, ready for Instagram, made right here in a minute or two.
-            The link opens this page on this film, playing.
-          </p>
-          <div id="saving" class="saving" hidden>
-            <div id="saving-bar" class="bar"></div>
-            <p><span id="saving-text" aria-live="polite"></span> <button id="cancel" type="button" class="quiet">Cancel</button></p>
-            <p class="fine">Keep this tab in front while it works.</p>
+
+          <button id="f-go" form="make" class="primary" type="submit">Make reel</button>
+          <p id="make-note" class="fine">Works with 20&nbsp;m U4B trackers like Traquito. Runs entirely in your browser.</p>
+
+          <div id="tools" class="tools" hidden>
+            <div class="row actions">
+              <button id="save" class="primary" type="button">Save video</button>
+              <a id="download" class="primary" href="#" hidden>Download</a>
+              <button id="share" class="second" type="button" hidden>Share</button>
+              <button class="second" type="button" data-copy-link>Copy link</button>
+            </div>
+            <p id="saved" class="fine" hidden><span id="saved-size"></span></p>
+            <p id="save-note" class="fine warn" hidden></p>
+            <div id="saving" class="saving" hidden>
+              <div id="saving-bar" class="bar"></div>
+              <p><span id="saving-text" aria-live="polite"></span> <button id="cancel" type="button" class="quiet">Cancel</button></p>
+              <p class="fine">Keep this tab open in the foreground.</p>
+            </div>
           </div>
         </div>
 
-        <div id="saved" class="card saved" hidden>
-          <p class="done">Your film is ready.</p>
-          <p id="saved-size" class="fine"></p>
+        <div id="thanks" class="card thanks" hidden>
+          <p>
+            Flight Reel is free and open source. If you enjoyed it, a GitHub star or a few
+            dollars on Venmo would be appreciated, and helps cover the AI tokens it took to build.
+          </p>
           <div class="row">
-            <button id="share" class="primary" type="button" hidden>Share</button>
-            <a id="download" class="primary" href="#">Download</a>
+            <a data-star class="second small" href="https://github.com/ryanmio/flight-reel" target="_blank" rel="noopener">&#9733; Star on GitHub</a>
+            <a id="venmo" class="second small" href="https://venmo.com/u/ryanmio" target="_blank" rel="noopener">Venmo</a>
           </div>
-          <p class="after">
-            Sending it to someone? A link is lighter than the file:
-            <button class="inline" type="button" data-copy-link>Copy link</button>
-          </p>
-          <p class="after">
-            This is one ham&rsquo;s spare-time project, and free. If it made you smile, you can
-            <a href="https://venmo.com/u/ryanmio" rel="noopener">chip in on Venmo</a> toward what it cost to build.
-          </p>
-          <p class="after">
-            Want a flight live, with a map, charts and alerts on your phone? The
-            <a href="https://github.com/ryanmio/kr4ogh-pico" rel="noopener">dashboard this came from</a>
-            is free to fork, one site per callsign.
-          </p>
         </div>
 
         <!-- Shown to someone who came by a link to a film, in place of
              the form. -->
-        <div id="own" class="card own" hidden>
-          <p>Flown a balloon of your own? Any 20&nbsp;m tracker that sends standard U4B telemetry will do.</p>
-          <button id="own-go" class="second" type="button">Make a reel of your flight</button>
-        </div>
+        <p id="own" class="own" hidden>
+          Have a flight of your own? <button id="own-go" class="inline" type="button">Make a reel</button>
+        </p>
+
+        <dialog id="venmo-qr" class="qr">
+          <form method="dialog"><button class="close" aria-label="Close">&times;</button></form>
+          <img src="/venmo-qr.svg" width="220" height="220" alt="QR code for @ryanmio on Venmo" />
+          <p>Scan with your phone to open Venmo</p>
+          <a href="https://venmo.com/u/ryanmio" target="_blank" rel="noopener">@ryanmio</a>
+        </dialog>
 
         <footer class="credits">
-          <span>Spots: <a href="https://wspr.live/" rel="noopener">wspr.live</a></span>
+          <span>Spots: <a href="https://wspr.live/" target="_blank" rel="noopener">wspr.live</a></span>
           <span>Imagery: NASA Blue Marble &amp; Black Marble, Esri</span>
           <span>Places: Natural Earth</span>
-          <span>By <a href="https://kr4ogh-pico.vercel.app/" rel="noopener">KR4OGH</a></span>
-          <span><a href="https://github.com/ryanmio/flight-reel" rel="noopener">Source</a></span>
+          <span>By <a href="https://kr4ogh-pico.vercel.app/" target="_blank" rel="noopener">KR4OGH</a></span>
+          <span><a href="https://github.com/ryanmio/flight-reel" target="_blank" rel="noopener">GitHub</a></span>
         </footer>
       </section>
 
@@ -149,7 +153,7 @@
           <div id="stage"></div>
           <div id="veil" class="veil">
             <div class="veil-in">
-              <p id="veil-text" aria-live="polite">Loading the example…</p>
+              <p id="veil-text" aria-live="polite">Loading…</p>
               <div id="veil-bar" class="bar" hidden></div>
               <button id="veil-back" class="quiet" type="button" hidden>Back</button>
             </div>

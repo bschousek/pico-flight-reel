@@ -43,8 +43,7 @@ export function flightCard(params: URLSearchParams): FlightCard | null {
   return {
     id,
     title: `${id}: a pico balloon’s flight, as a film`,
-    description: `Watch ${id} fly, from just behind the balloon: the real ground, `
-      + `the real daylight, at the speed it flew.${launched}`,
+    description: `A replay of ${id}’s flight from its WSPR spots.${launched}`,
     query: query.toString(),
   };
 }

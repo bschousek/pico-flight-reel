@@ -104,8 +104,11 @@ input {
   color: var(--ink);
   font: inherit;
   font-size: 1rem;
+  height: 2.95rem;
   color-scheme: dark;
 }
+/* A date field's own minimum width would push past its column. */
+input[type="date"] { min-width: 0; }
 input::placeholder { color: #55648c; }
 input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-color: transparent; }
 #f-callsign { text-transform: uppercase; font-family: var(--mono); letter-spacing: 0.06em; }
@@ -130,7 +133,7 @@ button, a.primary { font: inherit; cursor: pointer; }
 .primary:hover { filter: brightness(1.08); text-decoration: none; }
 .primary:active { transform: translateY(1px); }
 .primary:disabled { opacity: 0.45; cursor: default; }
-.primary:focus-visible, .quiet:focus-visible, .choice button:focus-visible {
+.primary:focus-visible, .quiet:focus-visible, .seg button:focus-visible {
   outline: 2px solid #fff; outline-offset: 2px;
 }
 .second {
@@ -156,8 +159,7 @@ button, a.primary { font: inherit; cursor: pointer; }
   text-decoration: underline;
   text-underline-offset: 0.15em;
 }
-.own p { margin: 0; font-size: 0.95rem; line-height: 1.5; color: var(--dim); }
-.own .second { justify-self: start; }
+.own { margin: 1rem 0 0; font-size: 0.95rem; color: var(--dim); }
 .quiet {
   padding: 0.35rem 0.75rem;
   border: 1px solid var(--edge);
@@ -169,27 +171,97 @@ button, a.primary { font: inherit; cursor: pointer; }
 .quiet:hover { color: var(--ink); border-color: #3a4c82; }
 .fine { margin: 0; font-size: 0.8rem; line-height: 1.5; color: var(--faint); }
 
-.choices { display: flex; flex-wrap: wrap; gap: 0.8rem 1.4rem; }
-.choice { display: flex; align-items: center; gap: 0.3rem; }
-.choice span {
-  margin-right: 0.35rem;
-  font-family: var(--mono);
-  font-size: 0.68rem;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--dim);
-}
-.choice button {
-  padding: 0.4rem 0.7rem;
+/* One panel: the flight, how to film it, then the film itself. */
+.fields { display: grid; gap: 0.9rem; }
+.seg {
+  display: flex;
+  padding: 3px;
   border: 1px solid var(--edge);
-  border-radius: 8px;
+  border-radius: 10px;
+  background: rgba(3, 6, 13, 0.6);
+}
+.seg button {
+  flex: 1;
+  padding: 0.45rem 0.5rem;
+  border: 0;
+  border-radius: 7px;
   background: none;
   color: var(--dim);
-  font-size: 0.9rem;
+  font-size: 0.92rem;
   font-variant-numeric: tabular-nums;
+  transition: background 0.15s, color 0.15s;
 }
-.choice button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); background: rgba(125, 211, 252, 0.08); }
-.tools.busy .choices, .tools.busy .actions, .tools.busy #save-note { display: none; }
+.seg button:hover { color: var(--ink); }
+.seg button[aria-pressed="true"] { background: rgba(125, 211, 252, 0.14); color: var(--accent); font-weight: 600; }
+.panel.busy .options { opacity: 0.4; pointer-events: none; }
+.panel.busy .actions, .panel.busy #f-go { display: none; }
+/* Once a reel is up, saving it is the next step, and making another
+   steps back. */
+.panel.ready #f-go {
+  border: 1px solid #3a4c82;
+  background: rgba(125, 211, 252, 0.06);
+  color: var(--ink);
+  font-weight: 650;
+}
+.panel.ready #f-go:hover { border-color: var(--accent); color: var(--accent); filter: none; }
+.panel.ready #make-note { display: none; }
+.tools { display: grid; gap: 0.7rem; padding-top: 0.9rem; border-top: 1px solid var(--edge); }
+.warn { color: #fca5a5; }
+
+.thanks p { margin: 0; font-size: 0.9rem; line-height: 1.5; color: var(--dim); }
+.thanks .row { gap: 0.6rem; }
+.toast {
+  position: fixed;
+  top: 1rem;
+  right: 1rem;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  max-width: calc(100vw - 2rem);
+  padding: 0.6rem 0.6rem 0.6rem 1rem;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  background: rgba(14, 22, 46, 0.92);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5);
+  animation: toast-in 0.3s ease-out;
+}
+.toast p { margin: 0; font-size: 0.9rem; color: var(--ink); }
+.toast .close {
+  padding: 0.2rem 0.45rem;
+  border: 0;
+  background: none;
+  color: var(--faint);
+  font-size: 1.2rem;
+  line-height: 1;
+}
+.toast .close:hover { color: var(--ink); }
+.qr {
+  padding: 1.5rem 1.75rem 1.25rem;
+  border: 1px solid var(--edge);
+  border-radius: 16px;
+  background: #0b1226;
+  color: var(--ink);
+  text-align: center;
+}
+.qr::backdrop { background: rgba(3, 6, 13, 0.7); backdrop-filter: blur(4px); }
+.qr img { display: block; margin: 0 auto; border-radius: 10px; }
+.qr p { margin: 0.9rem 0 0.2rem; font-size: 0.9rem; color: var(--dim); }
+.qr form { position: absolute; top: 0.4rem; right: 0.4rem; }
+.qr .close {
+  padding: 0.2rem 0.45rem;
+  border: 0;
+  background: none;
+  color: var(--faint);
+  font-size: 1.2rem;
+  line-height: 1;
+}
+.qr .close:hover { color: var(--ink); }
+@keyframes toast-in { from { opacity: 0; transform: translateY(-8px); } }
+.second.small { flex: 0 0 auto; padding: 0.5rem 0.85rem; font-size: 0.9rem; }
+.studio a.second { color: var(--ink); text-decoration: none; }
+.studio a.second:hover { color: var(--accent); }
 
 .bar {
   height: 6px;
@@ -209,10 +281,8 @@ button, a.primary { font: inherit; cursor: pointer; }
 .saving { display: grid; gap: 0.6rem; }
 .saving p { margin: 0; display: flex; align-items: center; justify-content: space-between; gap: 1rem;
   font-size: 0.92rem; font-variant-numeric: tabular-nums; }
-.saved .done { margin: 0; font-size: 1.15rem; font-weight: 650; }
-.saved .after { margin: 0.2rem 0 0; font-size: 0.9rem; line-height: 1.5; color: var(--dim); }
 .studio a { color: var(--accent); }
-.studio a.primary { color: #04121f; }
+.studio a.primary { color: #04121f; font-weight: 700; font-size: 1.02rem; }
 
 .credits {
   display: flex;
@@ -298,11 +368,10 @@ button, a.primary { font: inherit; cursor: pointer; }
   h1 { order: 2; font-size: 1.9rem; }
   .screen { order: 3; position: static; }
   .lede { order: 4; margin: -0.4rem 0 0; font-size: 1rem; }
-  #make { order: 5; }
-  #tools { order: 6; margin-top: -0.7rem; }
-  #saved { order: 7; margin-top: -0.7rem; }
-  #own { order: 8; margin-top: -0.7rem; }
-  .credits { order: 9; margin-top: 0; }
+  #panel { order: 5; }
+  #thanks { order: 6; margin-top: -0.7rem; }
+  #own { order: 7; margin-top: -0.7rem; }
+  .credits { order: 8; margin-top: 0; }
   .frame { height: auto; width: min(100%, 62dvh * 9 / 16); }
 
   /* Come by a link to a film: the film is the page, as tall as the

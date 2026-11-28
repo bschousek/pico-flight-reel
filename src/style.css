@@ -339,6 +339,34 @@ button, a.primary { font: inherit; cursor: pointer; }
   transform: scale(var(--k, 1));
 }
 #stage .slot { position: absolute; inset: 0; }
+/* The whole film is the button. Paused, a play sign sits in the middle;
+   at each press its sign shows for a moment and fades. */
+.playpause {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.playpause:focus-visible { outline: 2px solid var(--accent); outline-offset: -4px; border-radius: inherit; }
+.playpause svg {
+  grid-area: 1 / 1;
+  width: clamp(48px, 18%, 76px);
+  padding: 4%;
+  box-sizing: content-box;
+  border-radius: 50%;
+  background: rgba(3, 6, 13, 0.55);
+  backdrop-filter: blur(4px);
+  fill: #fff;
+  opacity: 0;
+  transition: opacity 0.5s;
+}
+.playpause.paused .pp-play { opacity: 1; transition-duration: 0.15s; }
+.playpause.flash .pp-pause { opacity: 1; transition: none; }
 .veil {
   position: absolute;
   inset: 0;

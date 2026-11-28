@@ -155,6 +155,11 @@
       <section class="screen">
         <div class="frame" id="frame">
           <div id="stage"></div>
+          <!-- Over the whole film: a click or a tap plays or pauses it. -->
+          <button id="playpause" class="playpause" type="button" aria-label="Pause">
+            <svg class="pp-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z" /></svg>
+            <svg class="pp-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" /></svg>
+          </button>
           <div id="veil" class="veil">
             <div class="veil-in">
               <p id="veil-text" aria-live="polite">Loading…</p>

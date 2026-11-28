@@ -115,11 +115,36 @@ export function startStudio(
   /** Not drawn while it is scrolled out of sight, as on a phone filling
    * in the form under it: picked up where it was when it comes back. */
   let inView = true;
+  /** Paused by a click on the film: it stays where it is, in view or not,
+   * until clicked again or a new film takes its place. */
+  let paused = false;
   new IntersectionObserver((entries) => {
     inView = entries.at(-1)!.isIntersecting;
-    if (!reel || exporting || heldAt !== null) return;
+    if (!reel || exporting || heldAt !== null || paused) return;
     if (inView) reel.play(reel.time); else reel.stop();
   }).observe(frame);
+
+  // ---- play and pause ----
+  const playPause = $<HTMLButtonElement>("playpause");
+  const setPaused = (p: boolean) => {
+    paused = p;
+    playPause.classList.toggle("paused", p);
+    playPause.setAttribute("aria-label", p ? "Play" : "Pause");
+  };
+  let unflash = 0;
+  playPause.addEventListener("click", () => {
+    if (!reel || exporting) return;
+    setPaused(!paused);
+    if (paused) {
+      reel.stop();
+      return;
+    }
+    // A film held on one second (&at=) plays on from it.
+    reel.play(reel.time);
+    playPause.classList.add("flash");
+    clearTimeout(unflash);
+    unflash = window.setTimeout(() => playPause.classList.remove("flash"), 250);
+  });
   let slot: HTMLElement | null = null;
   let showing: Flight | null = null;
   /** Which request the stage belongs to: a slower one that finishes after
@@ -282,7 +307,15 @@ export function startStudio(
     setFile(null);
     // An address can hold the film on one second of itself (&at=18.5), to
     // look at a frame or take a still.
-    if (heldAt !== null) { void reel.seek(heldAt); return; }
+    // Held without the play sign over it, which would be in the still.
+    if (heldAt !== null) {
+      setPaused(false);
+      paused = true;
+      playPause.setAttribute("aria-label", "Play");
+      void reel.seek(heldAt);
+      return;
+    }
+    setPaused(false);
     reel.setPixelRatio(playRatio());
     if (inView) reel.play(); else void reel.seek(0);
   }
@@ -523,6 +556,7 @@ export function startStudio(
     // A phone that dims and sleeps mid-film stops the film.
     const awake = await navigator.wakeLock?.request("screen").catch(() => null);
     const started = performance.now();
+    const pausedAt = made.time;
     made.setPixelRatio(EXPORT_RATIO);
     try {
       const blob = await exportMp4(made, {
@@ -550,7 +584,9 @@ export function startStudio(
       panel.classList.remove("busy");
       if (reel === made) {
         made.setPixelRatio(playRatio());
-        if (inView) made.play();
+        // Saving ran it through: one that was paused goes back to the
+        // frame it was paused on.
+        if (paused) void made.seek(pausedAt); else if (inView) made.play();
       }
     }
   });

@@ -102,9 +102,17 @@ export function startStudio(
     ? Number(new URLSearchParams(location.search).get("at")) || 0 : null;
   let fetching: AbortController | null = null;
   let exporting: AbortController | null = null;
-  /** The flight on the stage, if it is one that was asked for: what a
-   * link to this film has to name. */
-  let made: { q: FlightQuery; name: string } | null = null;
+  /** The flight on the stage, if it is one that was asked for, and how
+   * it was made: what a link to this film has to name, and what the form
+   * is held against to tell whether the film is out of date. `seconds`
+   * and `units` are set only if someone chose them. */
+  let made: {
+    q: FlightQuery; name: string; key: string; seconds: number;
+    s?: number; u?: Units;
+  } | null = null;
+  /** The spots last fetched, kept so that a new length, units or name
+   * rebuilds the film without fetching the flight again. */
+  let fetched: { q: string; data: Fetched } | null = null;
   let lengthChosen = false;
   let unitsChosen = false;
 
@@ -118,8 +126,8 @@ export function startStudio(
     const a = new URLSearchParams({ cs: q.callsign, ch: String(q.channel), from: q.from });
     if (q.to) a.set("to", q.to);
     if (made.name) a.set("name", made.name);
-    if (lengthChosen) a.set("s", String(seconds));
-    if (unitsChosen) a.set("u", units === "metric" ? "km" : "mi");
+    if (made.s) a.set("s", String(made.s));
+    if (made.u) a.set("u", made.u === "metric" ? "km" : "mi");
     return a;
   };
   const setAddress = () => {
@@ -166,8 +174,9 @@ export function startStudio(
     root.classList.add("watching");
     headline.textContent = `${id}’s flight, as a film.`;
     lede.textContent = "A replay of the flight from its WSPR spots.";
-    form.hidden = go.hidden = makeNote.hidden = true;
+    form.hidden = makeNote.hidden = true;
     own.hidden = false;
+    refresh();
   };
   /** And back to the page for making one. */
   const unwatch = (): boolean => {
@@ -175,8 +184,9 @@ export function startStudio(
     root.classList.remove("watching");
     headline.innerHTML = pitch.headline;
     lede.innerHTML = pitch.lede;
-    form.hidden = go.hidden = makeNote.hidden = false;
+    form.hidden = makeNote.hidden = false;
     own.hidden = true;
+    refresh();
     return true;
   };
   ownGo.addEventListener("click", () => {
@@ -185,6 +195,7 @@ export function startStudio(
     form.reset();
     form.dataset.to = "";
     link.classList.remove("took");
+    refresh();
     form.scrollIntoView({ behavior: "smooth", block: "center" });
     link.focus({ preventScroll: true });
   });
@@ -275,6 +286,7 @@ export function startStudio(
     curtain(null);
     tools.hidden = true;
     panel.classList.remove("ready");
+    refresh();
   };
 
   // ---- making one ----
@@ -294,20 +306,26 @@ export function startStudio(
     fetching = new AbortController();
     const { signal } = fetching;
     go.disabled = true;
-    setFile(null);
-    curtain("Fetching spots from wspr.live…", 0);
     frame.scrollIntoView({ behavior: "smooth", block: "nearest" });
     let data: Fetched;
-    try {
-      data = await fetchFlight(q, (p) => {
-        curtain(`Fetching spots through ${p.through} · ${p.fixes.toLocaleString("en-US")} so far`,
-          p.done / p.total);
-      }, signal);
-    } catch (err) {
+    if (fetched?.q === flightKey(q)) {
+      // The same flight, made again with a new length, units or name.
+      data = fetched.data;
+    } else {
+      setFile(null);
+      curtain("Fetching spots from wspr.live…", 0);
+      try {
+        data = await fetchFlight(q, (p) => {
+          curtain(`Fetching spots through ${p.through} · ${p.fixes.toLocaleString("en-US")} so far`,
+            p.done / p.total);
+        }, signal);
+      } catch (err) {
+        if (signal.aborted) return;
+        return fail(`wspr.live didn’t respond (${(err as Error).message}). Try again in a minute.`);
+      }
       if (signal.aborted) return;
-      return fail(`wspr.live didn’t respond (${(err as Error).message}). Try again in a minute.`);
+      fetched = { q: flightKey(q), data };
     }
-    if (signal.aborted) return;
     const t = data.track;
     if (t.length < 2) {
       return fail(`No telemetry found for ${q.callsign} on channel ${q.channel} since ${q.from}. `
@@ -332,6 +350,12 @@ export function startStudio(
         : data.short === "error" ? `through ${data.through} only, wspr.live stopped responding`
         : undefined,
     };
+    // What the film is made from, taken as it starts: a choice made while
+    // it renders leaves it out of date.
+    const built = {
+      q, name: flightName, key: wantedKey(q, flightName), seconds,
+      s: lengthChosen ? seconds : undefined, u: unitsChosen ? units : undefined,
+    };
     curtain("Rendering…");
     try {
       await show(flight);
@@ -344,7 +368,8 @@ export function startStudio(
     tools.hidden = false;
     panel.classList.add("ready");
     caption.textContent = describe(flight);
-    made = { q, name: flightName };
+    made = built;
+    refresh();
     setAddress();
     document.title = `${flightCard(address()!)?.id ?? q.callsign} · Flight Reel`;
     act("Reel made", {
@@ -353,22 +378,45 @@ export function startStudio(
     });
   }
 
-  const query = (): FlightQuery | null => {
+  /** The flight the form names, or null with the first field to put
+   * right given the focus (if `focus`). */
+  const query = (focus = true): FlightQuery | null => {
     const cs = callsign.value.trim().toUpperCase();
     const ch = Number(channel.value);
-    if (!/^[A-Z0-9/]{3,10}$/.test(cs)) { callsign.focus(); return null; }
-    if (channel.value.trim() === "" || !Number.isInteger(ch) || ch < 0 || ch > 599) {
-      channel.focus();
-      return null;
-    }
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(from.value)) { from.focus(); return null; }
+    const bad = (field: HTMLInputElement) => { if (focus) field.focus(); return null; };
+    if (!/^[A-Z0-9/]{3,10}$/.test(cs)) return bad(callsign);
+    if (channel.value.trim() === "" || !Number.isInteger(ch) || ch < 0 || ch > 599) return bad(channel);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(from.value)) return bad(from);
     return { callsign: cs, channel: ch, band: "20m", from: from.value, to: form.dataset.to || undefined };
   };
+  const nameValue = () => name.value.trim().slice(0, 12);
+  /** What needs fetching for a flight, and everything a film is made
+   * from: two forms that give the same key make the same film. */
+  function flightKey(q: FlightQuery): string {
+    return [q.callsign, q.channel, q.band, q.from, q.to ?? ""].join("|");
+  }
+  function wantedKey(q: FlightQuery, flightName: string): string {
+    return [flightKey(q), flightName, seconds, units].join("|");
+  }
+  /** The button: "Make reel" until there is a reel of one's own, then
+   * out of the way until the form, length or units ask for a different
+   * film, when it is back as "Update reel". Nothing is rebuilt until it
+   * is pressed. */
+  function refresh(): void {
+    const q = query(false);
+    const current = !!made && !!q && wantedKey(q, nameValue()) === made.key;
+    go.textContent = made ? "Update reel" : "Make reel";
+    // Someone sent a film has no form to make one from, only its length
+    // and units to change.
+    go.hidden = current || (!made && root.classList.contains("watching"));
+  }
   form.addEventListener("submit", (ev) => {
     ev.preventDefault();
     const q = query();
-    if (q) void make(q, name.value.trim().slice(0, 12));
+    if (q) void make(q, nameValue());
   });
+  form.addEventListener("input", refresh);
+  form.addEventListener("change", refresh);
 
   /** Fill the form from a tracker link. */
   const fill = (text: string): boolean => {
@@ -393,18 +441,12 @@ export function startStudio(
     }
   };
   function setSeconds(s: number) { seconds = s; pick("seconds", String(s)); }
-  const rebuild = async () => {
-    if (!showing || exporting) return;
-    curtain("Rendering…");
-    await show(showing);
-    curtain(null);
-  };
+  // A new length or units waits for "Update reel".
   for (const b of document.querySelectorAll<HTMLButtonElement>("[data-seconds]")) {
     b.addEventListener("click", () => {
       lengthChosen = true;
       setSeconds(Number(b.dataset.seconds));
-      setAddress();
-      void rebuild();
+      refresh();
     });
   }
   for (const b of document.querySelectorAll<HTMLButtonElement>("[data-units]")) {
@@ -412,8 +454,7 @@ export function startStudio(
       units = b.dataset.units as Units;
       unitsChosen = true;
       pick("units", units);
-      setAddress();
-      void rebuild();
+      refresh();
     });
   }
   pick("seconds", String(seconds));
@@ -429,7 +470,7 @@ export function startStudio(
     if (!next) return;
     download.href = URL.createObjectURL(next);
     download.download = next.name;
-    savedSize.textContent = `${(next.size / 1e6).toFixed(1)} MB · 1080×1920 · ${seconds}s`;
+    savedSize.textContent = `${(next.size / 1e6).toFixed(1)} MB · 1080×1920 · ${made?.seconds ?? seconds}s`;
     share.hidden = !navigator.canShare?.({ files: [next] });
   }
 
@@ -466,7 +507,7 @@ export function startStudio(
       const id = [flight.meta.callsign, flight.meta.flight_id].filter(Boolean).join("-").replace(/[^\w-]/g, "");
       setFile(new File([blob], `${id}-flight-reel.mp4`, { type: "video/mp4" }));
       saved.scrollIntoView({ behavior: "smooth", block: "nearest" });
-      act("Reel saved", { seconds, mb: Math.round(blob.size / 1e6) });
+      act("Reel saved", { seconds: made?.seconds ?? seconds, mb: Math.round(blob.size / 1e6) });
     } catch (err) {
       if (!exporting.signal.aborted) {
         saveNote.textContent = `Export failed: ${(err as Error).message}`;

@@ -118,8 +118,8 @@ void main() {
     float band = exp(-pow((sunHeight - 0.02) / 0.075, 2.0));
     keep *= mix(vec3(1.0), vec3(1.12, 0.86, 0.66), band);
     plus += vec3(0.30, 0.12, 0.03) * band * 0.10;
-    // Towns, where it is dark.
-    if (u_hasLights > 0.5) {
+    // Towns, where it is dark: light, so only in the pass that adds it.
+    if (u_pass == 1 && u_hasLights > 0.5) {
       float lon = atan(p.x, p.z);
       float lat = asin(clamp(p.y, -1.0, 1.0));
       vec3 lit = texture(u_lights, vec2(lon / 6.2831853 + 0.5, 0.5 - lat / 3.14159265)).rgb;
@@ -132,8 +132,11 @@ void main() {
     plus += air(sunHeight) * graze * 0.75 + vec3(0.03, 0.07, 0.13) * graze * (1.0 - day);
     plus += glare * (0.22 + 0.6 * graze);
   } else {
-    // Past the planet: how close the ray comes to the ground decides how
-    // much air it looks through.
+    // Past the planet nothing is dimmed, so the dimming pass is done here,
+    // and the stars are worked out once a frame and not twice.
+    if (u_pass == 0) { o = vec4(0.0, 0.0, 0.0, 1.0); return; }
+    // How close the ray comes to the ground decides how much air it
+    // looks through.
     float along = max(-b, 0.0);
     vec3 nearest = u_eye + ray * along;
     float height = max(length(nearest) - 1.0, 0.0);

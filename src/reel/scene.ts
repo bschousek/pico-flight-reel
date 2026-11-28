@@ -97,6 +97,11 @@ export interface Reel {
   capture(into: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D): void;
   /** The second of film on show. */
   readonly time: number;
+  /** Draw at this many canvas pixels to a CSS pixel from now on. Only how
+   * sharp it is changes: the layout, and which tiles are fetched, are the
+   * same at any. A page draws what it plays at the size it is shown, and
+   * at the export's own before saving it. */
+  setPixelRatio(ratio: number): void;
   /** Draw the frame at `t` seconds and resolve when it is complete. */
   seek(t: number): Promise<void>;
   /** Run against the clock, from a second of film if given, round and
@@ -280,10 +285,11 @@ export async function createReel(opts: ReelOptions): Promise<Reel> {
   let W = 0;
   let H = 0;
   let dpr = 1;
+  let ratio = opts.pixelRatio;
   const resize = () => {
     W = container.clientWidth;
     H = container.clientHeight;
-    dpr = opts.pixelRatio ?? (window.devicePixelRatio || 1);
+    dpr = ratio ?? (window.devicePixelRatio || 1);
     canvas.width = Math.round(W * dpr);
     canvas.height = Math.round(H * dpr);
   };
@@ -309,10 +315,12 @@ export async function createReel(opts: ReelOptions): Promise<Reel> {
   // MapLibre picks a tile's zoom by its size in CSS pixels, so on a dense
   // screen, and in the renderer, it would stretch each over twice as many
   // real ones. Calling the tiles half their size has it fetch a level
-  // deeper. The closing view wants a level deeper again: it is held on
-  // screen, and seen from where MapLibre is at its most sparing. That
-  // costs four tiles for every one, so it is a layer of its own, off
-  // until the camera starts to pull back (`frame`).
+  // deeper. Decided once, at the ratio the reel is made at: a page that
+  // plays it at less (`setPixelRatio`) still exports it at that. The
+  // closing view wants a level deeper again: it is held on screen, and
+  // seen from where MapLibre is at its most sparing. That costs four
+  // tiles for every one, so it is a layer of its own, off until the
+  // camera starts to pull back (`frame`).
   const tileSize = dpr >= 1.5 ? 128 : 256;
   const map = new MapGL({
     container: mapEl,
@@ -848,7 +856,10 @@ export async function createReel(opts: ReelOptions): Promise<Reel> {
         open = r === b;
       }
     };
-    /** Fill a polygon, cut the same way. */
+    /** Add a polygon to the current path, cut the same way, for a fill.
+     * Left open: a fill closes every outline itself, and closePath in a
+     * path of thousands of them, as the wall is, costs more the longer
+     * the path already is (in Chrome, most of a frame). */
     const polygon = (pts: Clip[]) => {
       const out: Clip[] = [];
       for (let i = 0; i < pts.length; i++) {
@@ -864,7 +875,6 @@ export async function createReel(opts: ReelOptions): Promise<Reel> {
         const [x, y] = px(out[i]!);
         ctx.lineTo(x, y);
       }
-      ctx.closePath();
     };
 
     const ms = flightMs(t);
@@ -1069,6 +1079,17 @@ export async function createReel(opts: ReelOptions): Promise<Reel> {
     get width() { return canvas.width; },
     get height() { return canvas.height; },
     get time() { return now; },
+    setPixelRatio(r) {
+      if (r === dpr) return;
+      ratio = r;
+      resize();
+      map.setPixelRatio(r);
+      frame(now);
+      // Both canvases were emptied by the change of size: drawn again
+      // here and now, not at the browser's next frame, which would show
+      // one frame of nothing first.
+      map.redraw();
+    },
     capture(into) {
       into.drawImage(map.getCanvas(), 0, 0, canvas.width, canvas.height);
       into.drawImage(canvas, 0, 0);
@@ -1093,12 +1114,30 @@ export async function createReel(opts: ReelOptions): Promise<Reel> {
     play(from = 0) {
       cancelAnimationFrame(raf);
       const t0 = performance.now() - from * 1000;
-      const tick = () => {
-        const t = ((performance.now() - t0) / 1000) % (seconds + 1.5);
-        frame(Math.min(t, seconds));
+      let drawnAt = -Infinity;
+      // By the time the browser gives for the frame it is about to show,
+      // not the time this happens to run at: the screen's own beat, so
+      // the film moves evenly and the count below is exact.
+      const tick = (ms: number) => {
+        // A screen that refreshes 120 times a second or more is drawn for
+        // at every other: twice the work for nothing a film made at 30
+        // frames a second can show. At 60, 75 or 90, every one.
+        if (ms - drawnAt >= 9.5) {
+          const t = Math.min(seconds, (Math.max(0, ms - t0) / 1000) % (seconds + 1.5));
+          // Held on the closing card, the frame is the one already up.
+          if (t !== seconds || now !== seconds) {
+            drawnAt = ms;
+            frame(t);
+          }
+        }
+        // Asked for after `frame`, and it has to be: MapLibre draws at
+        // the browser's next frame, and takes no second request while one
+        // is waiting. Asked for first, this would run ahead of that
+        // drawing every time, its request would be the one not taken, and
+        // the film would be drawn at every other frame of the screen's.
         raf = requestAnimationFrame(tick);
       };
-      tick();
+      tick(performance.now());
     },
     stop() { cancelAnimationFrame(raf); },
     destroy() {

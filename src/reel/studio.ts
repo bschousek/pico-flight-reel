@@ -9,9 +9,11 @@
  * page it opens is the film first, playing, with whose it is under it
  * and the form put away behind "Make a reel of your flight".
  *
- * The stage is always 540 by 960 CSS pixels at two canvas pixels each,
- * shrunk or grown to fit by a transform: what plays is, pixel for pixel,
- * the 1080 by 1920 that is saved.
+ * The stage is always 540 by 960 CSS pixels, shrunk or grown to fit by a
+ * transform, so what plays is laid out exactly as the 1080 by 1920 that is
+ * saved. It is drawn at two canvas pixels each only while it is being
+ * saved: played, it is drawn at as many as the screen shows it at, which
+ * on a laptop is about half of that, and half the work.
  */
 import { act, startAnalytics } from "../pico/analytics";
 import { parseUtc } from "../pico/format";
@@ -83,13 +85,41 @@ export function startStudio(
   startAnalytics(() => "reel");
   const star = startStar();
 
-  // ---- the stage, to fit ----
-  const fit = () => stage.style.setProperty("--k", String(frame.clientWidth / 540));
-  new ResizeObserver(fit).observe(frame);
-  fit();
-
   // ---- what is showing ----
   let reel: Reel | null = null;
+  let exporting: AbortController | null = null;
+  const heldAt = new URLSearchParams(location.search).has("at")
+    ? Number(new URLSearchParams(location.search).get("at")) || 0 : null;
+
+  // ---- the stage, to fit ----
+  /** The film's own resolution, for saving it, and for a frame held to
+   * take a still of (&at=). */
+  const EXPORT_RATIO = 2;
+  /** Canvas pixels to a stage pixel for watching: what the screen shows,
+   * in quarters so that dragging a window's edge does not redraw at every
+   * pixel of it, and never more than the film has. */
+  const playRatio = () => heldAt !== null ? EXPORT_RATIO : Math.min(EXPORT_RATIO, Math.max(0.5,
+    Math.ceil(frame.clientWidth / 540 * (window.devicePixelRatio || 1) * 4) / 4));
+  const fit = () => {
+    stage.style.setProperty("--k", String(frame.clientWidth / 540));
+    if (!exporting) reel?.setPixelRatio(playRatio());
+  };
+  new ResizeObserver(fit).observe(frame);
+  fit();
+  // A window dragged to a screen of another density is shown at as many
+  // more real pixels, or fewer, without changing size on the page.
+  const watchDensity = () => matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`)
+    .addEventListener("change", () => { fit(); watchDensity(); }, { once: true });
+  watchDensity();
+
+  /** Not drawn while it is scrolled out of sight, as on a phone filling
+   * in the form under it: picked up where it was when it comes back. */
+  let inView = true;
+  new IntersectionObserver((entries) => {
+    inView = entries.at(-1)!.isIntersecting;
+    if (!reel || exporting || heldAt !== null) return;
+    if (inView) reel.play(reel.time); else reel.stop();
+  }).observe(frame);
   let slot: HTMLElement | null = null;
   let showing: Flight | null = null;
   /** Which request the stage belongs to: a slower one that finishes after
@@ -98,10 +128,7 @@ export function startStudio(
   let seconds = 20;
   let units: Units = /^en-(US|LR|MM)$/.test(navigator.language) ? "imperial" : "metric";
   let file: File | null = null;
-  const heldAt = new URLSearchParams(location.search).has("at")
-    ? Number(new URLSearchParams(location.search).get("at")) || 0 : null;
   let fetching: AbortController | null = null;
-  let exporting: AbortController | null = null;
   /** The flight on the stage, if it is one that was asked for, and how
    * it was made: what a link to this film has to name, and what the form
    * is held against to tell whether the film is out of date. `seconds`
@@ -231,7 +258,7 @@ export function startStudio(
         // go on calling yesterday's balloon flying.
         ending: endingOf(flight.data, flight.until, flight.short),
         awaitLights: false,
-        pixelRatio: 2,
+        pixelRatio: EXPORT_RATIO,
         // Where the film was made, on every film made here. Not from a
         // laptop, where the address would be a port number.
         madeWith: flight.mine && !/^(localhost|127\.|\[::1\])/.test(location.host)
@@ -255,7 +282,9 @@ export function startStudio(
     setFile(null);
     // An address can hold the film on one second of itself (&at=18.5), to
     // look at a frame or take a still.
-    if (heldAt === null) reel.play(); else void reel.seek(heldAt);
+    if (heldAt !== null) { void reel.seek(heldAt); return; }
+    reel.setPixelRatio(playRatio());
+    if (inView) reel.play(); else void reel.seek(0);
   }
 
   const describe = (f: Flight) => {
@@ -494,6 +523,7 @@ export function startStudio(
     // A phone that dims and sleeps mid-film stops the film.
     const awake = await navigator.wakeLock?.request("screen").catch(() => null);
     const started = performance.now();
+    made.setPixelRatio(EXPORT_RATIO);
     try {
       const blob = await exportMp4(made, {
         signal: exporting.signal,
@@ -518,7 +548,10 @@ export function startStudio(
       exporting = null;
       saving.hidden = true;
       panel.classList.remove("busy");
-      if (reel === made) made.play();
+      if (reel === made) {
+        made.setPixelRatio(playRatio());
+        if (inView) made.play();
+      }
     }
   });
   cancel.addEventListener("click", () => exporting?.abort(new Error("cancelled")));

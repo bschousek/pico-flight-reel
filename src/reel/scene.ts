@@ -823,18 +823,52 @@ export async function createReel(opts: ReelOptions): Promise<Reel> {
     const NEAR = 1e-5;
     const px = (c: Clip): [number, number] =>
       [(c[0] / c[3] * 0.5 + 0.5) * W, (0.5 - c[1] / c[3] * 0.5) * H];
-    const cut = (a: Clip, b: Clip): Clip => {
-      const f = (NEAR - a[3]) / (b[3] - a[3]);
-      return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f, NEAR];
+    /** How far past the frame's edges a line is still drawn, in half
+     * frames. A line that goes on behind the lens is cut here, and has to
+     * be: cut only at the lens it ends hundreds of billions of pixels
+     * off, and a canvas given a path that size goes wrong elsewhere in
+     * the frame. Chrome stopped clipping the balloon's film to its
+     * outline, which showed as a white square round it, wherever a
+     * flight came back past its own line. */
+    const GUARD = 6;
+    /** How far inside each side of that a point is: in front of the lens,
+     * then right, left, top and bottom. Negative is outside. */
+    const inside = (c: Clip, side: number): number =>
+      side === 0 ? c[3] - NEAR
+        : side === 1 ? GUARD * c[3] - c[0]
+        : side === 2 ? GUARD * c[3] + c[0]
+        : side === 3 ? GUARD * c[3] - c[1]
+        : GUARD * c[3] + c[1];
+    const SIDES = 5;
+    const between = (a: Clip, b: Clip, f: number): Clip =>
+      [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f, a[3] + (b[3] - a[3]) * f];
+    /** True when a point can be drawn at: in front of the lens and no
+     * further out of the frame than a line is followed. */
+    const inFrame = (c: Clip): boolean => {
+      for (let k = 0; k < SIDES; k++) if (inside(c, k) < 0) return false;
+      return true;
     };
-    /** Add a segment to the current path, cut where it passes behind the
-     * lens. */
+    /** The part of a segment that is to be drawn, or null if none is. An
+     * end that needed no cutting comes back as itself. */
+    const cut = (a: Clip, b: Clip): [Clip, Clip] | null => {
+      let f0 = 0;
+      let f1 = 1;
+      for (let k = 0; k < SIDES; k++) {
+        const da = inside(a, k);
+        const db = inside(b, k);
+        if (da < 0 && db < 0) return null;
+        if (da < 0) f0 = Math.max(f0, da / (da - db));
+        else if (db < 0) f1 = Math.min(f1, da / (da - db));
+      }
+      if (f0 > f1) return null;
+      return [f0 > 0 ? between(a, b, f0) : a, f1 < 1 ? between(a, b, f1) : b];
+    };
+    /** Add a segment to the current path, as much of it as is drawn. */
     const segment = (a: Clip, b: Clip) => {
-      if (a[3] < NEAR && b[3] < NEAR) return;
-      const p = a[3] < NEAR ? cut(a, b) : a;
-      const r = b[3] < NEAR ? cut(b, a) : b;
-      const [x0, y0] = px(p);
-      const [x1, y1] = px(r);
+      const part = cut(a, b);
+      if (!part) return;
+      const [x0, y0] = px(part[0]);
+      const [x1, y1] = px(part[1]);
       ctx.moveTo(x0, y0);
       ctx.lineTo(x1, y1);
     };
@@ -846,9 +880,9 @@ export async function createReel(opts: ReelOptions): Promise<Reel> {
       for (let i = 0; i + 1 < pts.length; i++) {
         const a = pts[i]!;
         const b = pts[i + 1]!;
-        if (!ok(i) || (a[3] < NEAR && b[3] < NEAR)) { open = false; continue; }
-        const p = a[3] < NEAR ? cut(a, b) : a;
-        const r = b[3] < NEAR ? cut(b, a) : b;
+        const part = ok(i) ? cut(a, b) : null;
+        if (!part) { open = false; continue; }
+        const [p, r] = part;
         if (!open || p !== a) {
           const [x0, y0] = px(p);
           ctx.moveTo(x0, y0);
@@ -863,12 +897,21 @@ export async function createReel(opts: ReelOptions): Promise<Reel> {
      * path of thousands of them, as the wall is, costs more the longer
      * the path already is (in Chrome, most of a frame). */
     const polygon = (pts: Clip[]) => {
-      const out: Clip[] = [];
-      for (let i = 0; i < pts.length; i++) {
-        const a = pts[i]!;
-        const b = pts[(i + 1) % pts.length]!;
-        if (a[3] >= NEAR) out.push(a);
-        if ((a[3] >= NEAR) !== (b[3] >= NEAR)) out.push(cut(a, b));
+      let out = pts;
+      for (let k = 0; k < SIDES && out.length >= 3; k++) {
+        let whole = true;
+        for (const c of out) if (inside(c, k) < 0) { whole = false; break; }
+        if (whole) continue;
+        const next: Clip[] = [];
+        for (let i = 0; i < out.length; i++) {
+          const a = out[i]!;
+          const b = out[(i + 1) % out.length]!;
+          const da = inside(a, k);
+          const db = inside(b, k);
+          if (da >= 0) next.push(a);
+          if ((da >= 0) !== (db >= 0)) next.push(between(a, b, da / (da - db)));
+        }
+        out = next;
       }
       if (out.length < 3) return;
       const [x0, y0] = px(out[0]!);
@@ -953,7 +996,7 @@ export async function createReel(opts: ReelOptions): Promise<Reel> {
     const start = path.pos(0);
     if (!hidden(start, 0)) {
       const c = clip(start, 0);
-      if (c[3] > NEAR) {
+      if (inFrame(c)) {
         const [x, y] = px(c);
         ctx.save();
         ctx.beginPath();

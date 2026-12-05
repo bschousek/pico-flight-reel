@@ -314,7 +314,7 @@ export function startStudio(
     reel?.destroy();
     slot?.remove();
     box.style.visibility = "";
-    reel = made; (window as any).__reel = made;
+    reel = made;
     slot = box;
     showing = flight;
     setFile(null);

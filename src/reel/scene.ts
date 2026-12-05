@@ -79,6 +79,8 @@ export interface ReelOptions {
   /** A line before the imagery credit at the foot of every frame: where
    * the film was made. */
   madeWith?: string;
+  /** Called each time the film, playing, comes to its closing card. */
+  onEnd?: () => void;
 }
 
 export interface Reel {
@@ -1128,6 +1130,7 @@ export async function createReel(opts: ReelOptions): Promise<Reel> {
           if (t !== seconds || now !== seconds) {
             drawnAt = ms;
             frame(t);
+            if (t === seconds) opts.onEnd?.();
           }
         }
         // Asked for after `frame`, and it has to be: MapLibre draws at

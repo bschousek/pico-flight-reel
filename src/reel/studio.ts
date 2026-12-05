@@ -215,9 +215,21 @@ export function startStudio(
       }, 2400);
       if (ok) {
         act("Reel link copied");
+        copied = true;
         star.prompt();
       }
     });
+  }
+
+  // ---- watched through ----
+  /** Three films seen to the end, of any flight, and no link copied: the
+   * visitor likes it but is not sharing it, so a star is asked for now,
+   * on the closing card, not after the usual quiet spell. A copied link
+   * has asked already, in its own time. */
+  let copied = false;
+  let endings = 0;
+  function watchedThrough(): void {
+    if (++endings === 3 && !copied) star.prompt(true);
   }
 
   // ---- come by a link ----
@@ -288,6 +300,7 @@ export function startStudio(
         // laptop, where the address would be a port number.
         madeWith: flight.mine && !/^(localhost|127\.|\[::1\])/.test(location.host)
           ? `Made at ${location.host}` : undefined,
+        onEnd: watchedThrough,
       });
     } catch (err) {
       box.remove();
@@ -301,7 +314,7 @@ export function startStudio(
     reel?.destroy();
     slot?.remove();
     box.style.visibility = "";
-    reel = made;
+    reel = made; (window as any).__reel = made;
     slot = box;
     showing = flight;
     setFile(null);

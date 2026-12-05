@@ -5,8 +5,10 @@
  * and asking for one loses more people than it saves clicks.
  *
  * The prompt shows once per visitor. A minute on the page, or copying a
- * link, makes it due; it then waits for a quiet moment to ask. Closing it
- * or clicking through is an answer, and it is not asked again.
+ * link, makes it due; it then waits for a quiet moment to ask. Watching
+ * the film through three times without copying a link asks at once, or
+ * as soon as the visitor stops typing. Closing it or clicking through is
+ * an answer, and it is not asked again.
  *
  * Venmo on a phone is its profile link, which opens the Venmo app where
  * it is installed. On a computer it is a QR code to scan with the phone.
@@ -18,7 +20,7 @@ const PROMPTED = "star-prompted";
 const stored = (key: string) => { try { return localStorage.getItem(key) !== null; } catch { return false; } };
 const store = (key: string) => { try { localStorage.setItem(key, "1"); } catch { /* private mode */ } };
 
-export function startStar(): { prompt: () => void } {
+export function startStar(): { prompt: (soon?: boolean) => void } {
   const toast = document.getElementById("star-toast")!;
   for (const b of document.querySelectorAll<HTMLAnchorElement>("[data-star]")) {
     // The link opens the repo in a new tab on its own (target="_blank").
@@ -52,6 +54,10 @@ export function startStar(): { prompt: () => void } {
   // clicking: once eligible, it waits for IDLE_MS with no input and the
   // tab in focus. Watching the film counts as idle.
   const IDLE_MS = 15_000;
+  /** For an ask that is not to wait: just long enough not to come up
+   * under a visitor's hands. */
+  const SOON_MS = 2_000;
+  let idleMs = IDLE_MS;
   let lastActive = Date.now();
   let waiting = 0;
   const active = () => { lastActive = Date.now(); };
@@ -60,18 +66,21 @@ export function startStar(): { prompt: () => void } {
     clearInterval(waiting);
     for (const e of events) removeEventListener(e, active);
   };
-  const prompt = () => {
+  /** Make the prompt due; `soon` to ask without the long wait, or to cut
+   * short one already under way. */
+  const prompt = (soon = false) => {
+    if (soon) idleMs = SOON_MS;
     if (waiting || stored(PROMPTED)) return;
-    active();
+    if (!soon) active();
     for (const e of events) addEventListener(e, active, { passive: true });
     waiting = window.setInterval(() => {
-      if (Date.now() - lastActive < IDLE_MS || !document.hasFocus()) return;
+      if (Date.now() - lastActive < idleMs || !document.hasFocus()) return;
       stop();
       if (stored(PROMPTED)) return;
       store(PROMPTED);
       toast.hidden = false;
     }, 1000);
   };
-  setTimeout(prompt, 60_000);
+  setTimeout(() => prompt(), 60_000);
   return { prompt };
 }

@@ -81,6 +81,10 @@ export interface ReelOptions {
   madeWith?: string;
   /** Called each time the film, playing, comes to its closing card. */
   onEnd?: () => void;
+  /** False for the picture alone, with none of the words and numbers
+   * (hud.ts). Those are set for an upright frame and name one flight;
+   * the still on the site's link card (scripts/og.mjs) is neither. */
+  lettering?: boolean;
 }
 
 export interface Reel {
@@ -400,7 +404,7 @@ export async function createReel(opts: ReelOptions): Promise<Reel> {
       airDepth: Math.max(0.0035, 0.28 * drawnPeakKm / EARTH_KM),
       time: now,
     }),
-    (c) => { camera = c; draw(); paintHud(ctx, W, H, dpr, hud); },
+    (c) => { camera = c; draw(); if (opts.lettering !== false) paintHud(ctx, W, H, dpr, hud); },
   );
   map.addLayer(sky);
   let lightsOn = false;

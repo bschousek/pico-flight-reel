@@ -87,6 +87,8 @@ h1 {
 .row { display: flex; align-items: end; gap: 0.75rem; }
 .field { flex: 1; min-width: 0; display: grid; gap: 0.35rem; }
 .field.narrow { flex: 0 0 6.6rem; }
+/* Four lengths and two units: the lengths get the room. */
+.field.units { flex: 0 0 7.5rem; }
 .field span {
   white-space: nowrap;
   overflow: hidden;
@@ -430,6 +432,7 @@ button, a.primary { font: inherit; cursor: pointer; }
   .card { padding: 1rem; }
   .fields .row:last-child { flex-direction: column; align-items: stretch; }
   .field.narrow { flex-basis: 5.6rem; }
+  .field.units { flex-basis: 6rem; }
   .row.options { gap: 0.6rem; }
   .seg button { padding: 0.45rem 0.25rem; }
   .toast { top: auto; bottom: 1rem; }

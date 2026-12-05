@@ -605,7 +605,7 @@ export function startStudio(
   // It can ask for a length and units too, which is how scripts/render.mjs
   // sets them.
   const asked = new URLSearchParams(location.search);
-  if ([15, 20, 30].includes(Number(asked.get("s")))) {
+  if ([15, 20, 30, 60].includes(Number(asked.get("s")))) {
     lengthChosen = true;
     setSeconds(Number(asked.get("s")));
   }

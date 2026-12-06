@@ -67,6 +67,46 @@ npm run render -- KR4OGH 178 2026-11-11 PT02 --seconds 20 --units mi
 
 It lands in `renders/`, which git ignores.
 
+## A flight from files
+
+A tracker that sends no U4B telemetry (Regular messages only: a callsign
+and a 4-character square) cannot be read from wspr.live by channel. Its
+flight can be given as files instead, on the page ("Load files", under
+the form) or from the terminal:
+
+```sh
+npm run render -- --input infiles/W0JH-reel-input.json --seconds 30
+npm run render -- --input infiles/W0JH-reel-input.json --forecast 48 --ascent 4
+npm run import-check -- infiles/W0JH-reel-input.json   # what was read, and what was used
+```
+
+The input is one reel input file, `pico-flight-reel/flight` version 1:
+every report heard and every model run made, collected by whatever has
+been following the flight. `docs/reel-input-prompt.md` is the prompt that
+asks a Claude session for it. Traquito CSV exports and HYSPLIT tdumps are
+read as they are too. The reading is in `src/import/`.
+
+Such a film shows what each moment rests on, and nothing modelled as
+heard:
+
+- **Heard:** the bright line, a post at each report, the balloon lit.
+- **Modelled:** a night a HYSPLIT run covers, dashed, the balloon dimmed
+  and tagged. A run started from a report models the silence after it,
+  whatever it was made as, blended so that it meets the reports either
+  side; how far it missed is in `import-check`. Its height is shown
+  greyed as "ALT · MODEL".
+- **Guessed:** a night no run covers, dotted, the map's bent line.
+- **Forecast:** after the last report, in amber, only if asked for. The
+  last report keeps a ring of its own, and the closing words are of it.
+- A bar under the numbers shows the whole film by those four, with now
+  on it.
+
+The reports carry no height. The balloon is drawn climbing steadily from
+the ground at launch to the file's `float_m` (4 hours by default,
+`--ascent`), and that height is shown greyed as "ALT · ASSUMED". A report
+the file marks `suspect` (a bad decode, a spoofed GPS) is kept off the
+line; `--exclude` does the same by time.
+
 ## Send a film as a link
 
 An address can name the flight, so a film can be sent to someone as a

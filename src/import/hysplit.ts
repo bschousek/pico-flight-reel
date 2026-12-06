@@ -29,6 +29,14 @@ export interface Trajectory {
   motion: string;
   /** Oldest first, whichever way it was run. */
   points: ModelPoint[];
+  /** From a reel input file (reelinput.ts): what it was made as, the
+   * report it was started from, when it was made, and anything noted. */
+  purpose?: "backfill" | "forecast" | "other";
+  fromReportUtc?: string | null;
+  issuedUtc?: string | null;
+  note?: string | null;
+  model?: string;
+  heightReference?: "AGL" | "MSL" | null;
 }
 
 const pad = (n: number) => String(n).padStart(2, "0");

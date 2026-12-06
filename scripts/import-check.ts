@@ -3,6 +3,8 @@
  *   npm run import-check -- infiles/                     every CSV and tdump in a folder
  *   npm run import-check -- a.csv b.csv tdump.txt         or named files
  *   npm run import-check -- infiles/ --from 2026-11-27 --wake 3
+ *   npm run import-check -- infiles/W0JH-reel-input.json  a reel input file
+ *   npm run import-check -- x.json --exclude 2026-12-01T10:28Z,2026-12-03T12:18Z
  *   npm run import-check -- infiles/ --expect-w0jh        and check the W0JH facts
  *
  * Prints the awake windows, the gaps between them and the HYSPLIT
@@ -20,7 +22,7 @@ const option = (name: string) => {
   const i = args.indexOf(`--${name}`);
   return i >= 0 ? args[i + 1] : undefined;
 };
-const flags = new Set(["--from", "--wake"]);
+const flags = new Set(["--from", "--wake", "--exclude"]);
 const paths = args.filter((a, i) => !a.startsWith("--") && !flags.has(args[i - 1] ?? ""));
 
 let failed = 0;
@@ -62,14 +64,20 @@ if (!paths.length) {
   process.exit(failed ? 1 : 0);
 }
 
-const files: InputFile[] = paths.flatMap((p) => statSync(p).isDirectory()
-  ? readdirSync(p).filter((n) => /\.(csv|txt)$/i.test(n) && !/^START_HERE/i.test(n)).map((n) => join(p, n))
-  : [p])
+// A folder: its reel input files if it has any, which hold the rest; else
+// its CSVs and tdumps.
+const inFolder = (p: string) => {
+  const names = readdirSync(p);
+  const json = names.filter((n) => /\.json$/i.test(n));
+  return (json.length ? json : names.filter((n) => /\.(csv|txt)$/i.test(n))).map((n) => join(p, n));
+};
+const files: InputFile[] = paths.flatMap((p) => statSync(p).isDirectory() ? inFolder(p) : [p])
   .map((p) => ({ name: basename(p), text: readFileSync(p, "utf8") }));
 
 const flight = importFlight(files, {
   from: option("from"),
   wakeGapH: option("wake") ? Number(option("wake")) : undefined,
+  exclude: option("exclude")?.split(","),
 });
 
 const hm = (h: number) => `${Math.floor(h)}h${String(Math.round((h % 1) * 60)).padStart(2, "0")}`;
@@ -78,7 +86,10 @@ console.log(`\n${flight.callsign ?? "?"}: ${flight.reports.length} reports, ${sh
 const bands = new Map<string, number>();
 for (const r of flight.reports) bands.set(r.band ?? "?", (bands.get(r.band ?? "?") ?? 0) + 1);
 console.log(`bands: ${[...bands].map(([b, n]) => `${b} ${n}`).join(", ")}`);
+const a = flight.about;
+if (a.name || a.launchPlace) console.log(`"${a.name ?? ""}", launched ${a.launchUtc ?? "?"} at ${a.launchPlace ?? "?"}`);
 for (const d of flight.dropped) console.log(`set aside before the flight: ${d.utc} ${d.grid4} (${d.band})`);
+for (const d of flight.suspect) console.log(`not believed, off the line: ${d.utc} ${d.grid4} (${d.band}): ${d.suspect}`);
 
 console.log("\nawake windows and the gaps between them");
 flight.windows.forEach((w, i) => {
@@ -86,7 +97,9 @@ flight.windows.forEach((w, i) => {
   const g = flight.gaps[i];
   if (g) {
     const seg = g.segment !== null ? flight.segments[g.segment]! : null;
-    const fill = seg ? `backfill ${seg.source}, missed by ${seg.missKm?.toFixed(0) ?? "?"} km${seg.reachesNext ? "" : " (ends early)"}` : "no model";
+    const fill = seg
+      ? `${seg.source}: in ${seg.missInKm.toFixed(0)} km off, out ${seg.missKm?.toFixed(0) ?? "?"} km off${seg.reachesNext ? "" : " (ends early)"}`
+      : "no model";
     console.log(`      gap ${hm(g.hours).padStart(6)}  ${g.fromGrid}→${g.toGrid} ${g.km.toFixed(0).padStart(5)} km   ${fill}`);
   }
 });
@@ -95,10 +108,10 @@ console.log("\nmodel segments");
 for (const s of flight.segments) {
   const hts = s.points.map((p) => p.height_m);
   console.log(`  ${s.kind.padEnd(8)} ${s.source}#${s.trajectory}  ${short(s.startUtc)} → ${short(s.endUtc)}  ${s.points.length} pts  `
-    + `${Math.min(...hts).toFixed(0)}–${Math.max(...hts).toFixed(0)} m  from report ${short(s.fromUtc)}, start offset ${s.startOffsetKm.toFixed(0)} km`
-    + (s.kind === "backfill" ? `, miss ${s.missKm?.toFixed(0) ?? "—"} km` : ""));
+    + `${Math.min(...hts).toFixed(0)}–${Math.max(...hts).toFixed(0)} m  started at report ${short(s.fromUtc)} (${s.startOffsetKm.toFixed(0)} km off)`
+    + (s.kind === "backfill" ? `; silence ${short(s.gapFromUtc)}, ${s.missInKm.toFixed(0)} km off going in, ${s.missKm?.toFixed(0) ?? "—"} km coming out` : ""));
 }
-for (const u of flight.unused) console.log(`  unused   ${u.source}#${u.trajectory} ${short(u.startUtc)}: ${u.reason}`);
+for (const u of flight.unused) console.log(`  unused   ${u.source} ${short(u.startUtc)}: ${u.reason.slice(0, 140)}`);
 if (!flight.segments.length && !flight.unused.length) console.log("  none");
 console.log(`\nspots: ${flight.spots.length} (receivers not read yet)`);
 

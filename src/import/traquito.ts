@@ -19,6 +19,10 @@ export interface Report {
   rx_count: number;
   /** As sent. Not interpreted. */
   power_dbm: number | null;
+  /** From a reel input file (reelinput.ts): sent before launch, and why
+   * the report is not to be believed, if it is not. */
+  pre_launch?: boolean;
+  suspect?: string | null;
 }
 
 /** Split CSV text into rows of fields, honouring quotes. */

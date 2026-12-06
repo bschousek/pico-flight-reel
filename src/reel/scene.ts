@@ -30,6 +30,7 @@ import type { FlightMeta, GhostPoint, TrackPoint } from "../pico/types";
 import * as u from "../pico/units";
 import type { Units } from "../pico/units";
 import { drawBalloon, fillAt, WIRE_END } from "./balloon";
+import type { ImportedPath } from "./importpath";
 import { alongBearing, bearingOf, cameraBearings } from "./camera";
 import {
   add, buildPath, cross, dot, EARTH_KM, len, lonLat, norm, rotate, scale, slerp, sub,
@@ -53,6 +54,9 @@ export interface ReelOptions {
   track: TrackPoint[];
   ghosts: GhostPoint[];
   spoofed?: { utc: string }[];
+  /** A flight read from files (importpath.ts), its path already built.
+   * With it, `track` and `ghosts` may be empty and are not read. */
+  imported?: ImportedPath;
   units: Units;
   /** Length of the film, in seconds. */
   seconds: number;
@@ -258,9 +262,9 @@ const CSS = `
 
 export async function createReel(opts: ReelOptions): Promise<Reel> {
   const { container, meta, units } = opts;
-  const first = parseUtc(opts.track[0]!.utc).getTime();
-  const path: FlightPath = buildPath(opts.track, opts.ghosts, opts.spoofed ?? [], {
-    toMs: opts.hours ? first + opts.hours * 3600000 : undefined,
+  const imported = opts.imported ?? null;
+  const path: FlightPath = imported ?? buildPath(opts.track, opts.ghosts, opts.spoofed ?? [], {
+    toMs: opts.hours ? parseUtc(opts.track[0]!.utc).getTime() + opts.hours * 3600000 : undefined,
   });
   const seconds = opts.seconds;
   const chaseS = seconds - REVEAL_S;
@@ -275,7 +279,7 @@ export async function createReel(opts: ReelOptions): Promise<Reel> {
   const peakKm = path.peakAltitudeM / 1000;
   const drawnPeakKm = Math.min(900, Math.max(peakKm * 1.5, 0.42 * reachKm));
   const tall = drawnPeakKm / peakKm;
-  const groundM = opts.track[0]!.altitude_m;
+  const groundM = opts.track[0]?.altitude_m ?? 0;
   const floatM = Math.max(meta.float_m ?? 0, path.peakAltitudeM);
 
   // ---- the page ----
@@ -301,7 +305,7 @@ export async function createReel(opts: ReelOptions): Promise<Reel> {
   };
   resize();
 
-  const launched = parseUtc(meta.launch_utc ?? opts.track[0]!.utc);
+  const launched = meta.launch_utc ? parseUtc(meta.launch_utc) : new Date(path.startMs);
   // The lettering (hud.ts): what never changes here, the rest each frame.
   const hud: HudState = {
     callsign: meta.callsign,
@@ -707,8 +711,12 @@ export async function createReel(opts: ReelOptions): Promise<Reel> {
         ? { label: "ELAPSED", value: `${d}`, quiet: false,
           unit: clockStepH >= 24 || done ? "d" : `d ${Math.floor(h - d * 24)}h` }
         : { label: "ELAPSED", value: `${Math.floor(h)}`, unit: "h", quiet: false },
-      { label: "ALTITUDE", unit: labels.altitude, quiet,
-        value: fmt(Math.round(u.altitude(a.altitudeM, units).value / altStep) * altStep) },
+      // A height only drawn, not known (a flight from files, awake), is
+      // not given as a number.
+      a.altitudeSource === "assumed"
+        ? { label: "ALTITUDE", unit: "", quiet: true, value: "—" }
+        : { label: a.altitudeSource === "modelled" ? "ALT · MODEL" : "ALTITUDE", unit: labels.altitude, quiet,
+          value: fmt(Math.round(u.altitude(a.altitudeM, units).value / altStep) * altStep) },
       { label: "SPEED", unit: labels.speed, quiet,
         value: fmt(Math.round(u.speed(sp.speedKt, units).value / 5) * 5) },
       { label: "DISTANCE", unit: labels.distance, quiet: false,
@@ -741,7 +749,7 @@ export async function createReel(opts: ReelOptions): Promise<Reel> {
     hud.end.unit = total.unit === "mi" ? "miles" : "km";
     // The furthest it has got, as the dashboard's records count it
     // (pico/records.ts): round the world, or half way, or over the ocean.
-    const summary = opts.hours ? null : summarize(meta, opts.track, opts.ghosts, opts.spoofed as TrackPoint[] ?? []);
+    const summary = opts.hours || imported ? null : summarize(meta, opts.track, opts.ghosts, opts.spoofed as TrackPoint[] ?? []);
     const feats: [CrossingKey, string][] = [
       ["around", "round the world in"], ["half", "halfway round the world in"],
       ["atlantic", "across the Atlantic in"],
@@ -777,8 +785,7 @@ export async function createReel(opts: ReelOptions): Promise<Reel> {
   {
     const minGap = spanMs / chaseS / 14;
     let lastMs = -Infinity;
-    for (const p of opts.track) {
-      const ms = parseUtc(p.utc).getTime();
+    for (const ms of imported?.reportMs ?? opts.track.map((p) => parseUtc(p.utc).getTime())) {
       if (ms < path.startMs || ms > path.endMs || ms - lastMs < minGap) continue;
       posts.push(path.index(ms));
       lastMs = ms;

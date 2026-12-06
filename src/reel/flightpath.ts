@@ -91,6 +91,11 @@ export interface Sample {
   /** False inside a silence: the numbers are then not readings. */
   heard: boolean;
   temperatureC: number;
+  /** For a flight read from files (importpath.ts): what the instant rests
+   * on, and whether the height is HYSPLIT's or only the one it is drawn
+   * at. Absent for a flight from wspr.live, whose heights are readings. */
+  kind?: "heard" | "modelled" | "guessed" | "forecast";
+  altitudeSource?: "modelled" | "assumed";
 }
 
 export interface FlightPath {

@@ -65,7 +65,13 @@ A reel from the terminal, made by the page itself in a headless Chrome
 npm run render -- KR4OGH 178 2026-11-11 PT02 --seconds 20 --units mi
 ```
 
-It lands in `renders/`, which git ignores.
+It lands in `renders/`, which git ignores, named with its length
+(`…-flight-reel-20s.mp4`). A film is 15, 20, 30, 60 or 90 seconds or 2
+minutes (`--seconds 120`). It holds on the launch for its first seconds
+and on the closing view for its last, 5 each, or an eighth of the film if
+that is less (`--hold-start`, `--hold-end`, in seconds). `--zoom` rides
+the camera further back for more of the planet: 1 is Close, 1.6 Wide, 2.5
+Wider, as the page's View offers.
 
 ## A flight from files
 

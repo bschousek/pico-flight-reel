@@ -13,11 +13,11 @@
  *                                                        and a 4 h climb (the default)
  *   npm run render -- --input infiles/ --from 2026-11-27 --wake 3 --exclude 2026-12-01T10:28Z
  *
- * Writes renders/<callsign>[-<name>]-flight-reel.mp4. Needs the system
+ * Writes renders/<callsign>[-<name>]-flight-reel-<length>s.mp4. Needs the system
  * Chrome. There is no second renderer here: a film from this is the film
  * the page would have handed over.
  */
-import { mkdirSync, readdirSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
@@ -33,8 +33,8 @@ const plain = args.filter((a, i) => !a.startsWith("--") && !args[i - 1]?.startsW
 const input = option("input");
 const [callsign, channel, from, name] = plain;
 if (!input && (!callsign || !channel || !from)) {
-  console.error("usage: npm run render -- <callsign> <channel> <launch day> [name] [--seconds 15|20|30|60] [--units mi|km]");
-  console.error("       npm run render -- --input <folder or file,file> [--from YYYY-MM-DD] [--wake hours] [--exclude utc,utc] [--forecast hours] [--ascent hours] [--seconds ..] [--units ..]");
+  console.error("usage: npm run render -- <callsign> <channel> <launch day> [name] [--seconds 15|20|30|60|90|120] [--units mi|km] [--zoom 1.6]");
+  console.error("       npm run render -- --input <folder or file,file> [--from YYYY-MM-DD] [--wake hours] [--exclude utc,utc] [--forecast hours] [--ascent hours] [--zoom 1|1.6|2.5] [--hold-start s] [--hold-end s] [--seconds ..] [--units ..]");
   process.exit(1);
 }
 /** The files to load: every CSV and .txt in a folder, or a list. */
@@ -56,6 +56,9 @@ if (name && !input) query.set("name", name);
 if (option("band")) query.set("band", option("band"));
 if (option("seconds")) query.set("s", option("seconds"));
 if (option("units")) query.set("u", option("units"));
+if (option("zoom")) query.set("z", option("zoom"));
+if (option("hold-start")) query.set("hs", option("hold-start"));
+if (option("hold-end")) query.set("he", option("hold-end"));
 
 const server = await createServer({ root, logLevel: "warn", server: { port: 4340, host: "127.0.0.1",
   // What is written to renders/ is no change to the page; on Windows,
@@ -114,15 +117,20 @@ try {
   mkdirSync(dir, { recursive: true });
   // A film of the same name still open in a player is locked on
   // Windows: the new one is saved beside it, numbered, instead.
-  const name = download.suggestedFilename();
+  // Named with its length, so films of one flight at different lengths
+  // sit side by side. A film of the same name still open in a player is
+  // locked on Windows: the new one then goes beside it, under the first
+  // numbered name not already taken, so nothing else is overwritten.
+  const secs = (/·\s*(\d+)s/.exec(await page.textContent("#saved-size")) ?? [])[1];
+  const name = download.suggestedFilename().replace(/\.mp4$/, secs ? `-${secs}s.mp4` : ".mp4");
   let out = join(dir, name);
   for (let n = 2; ; n++) {
     try {
       await download.saveAs(out);
       break;
     } catch (err) {
-      if (!/EBUSY|EPERM/.test(err.message) || n > 20) throw err;
-      out = join(dir, name.replace(/\.mp4$/, `-${n}.mp4`));
+      if (!/EBUSY|EPERM/.test(err.message) || n > 50) throw err;
+      while (existsSync(out = join(dir, name.replace(/\.mp4$/, `-${n}.mp4`)))) n++;
     }
   }
   console.log(`\rwrote ${out} (${await page.textContent("#saved-size")})`);

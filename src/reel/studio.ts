@@ -167,7 +167,7 @@ export function startStudio(
    * and `units` are set only if someone chose them. */
   let made: {
     q: FlightQuery; name: string; key: string; seconds: number;
-    s?: number; u?: Units;
+    s?: number; u?: Units; z?: number;
     /** The band the flight was found on, which may not be the one asked. */
     band: Band;
   } | null = null;
@@ -176,6 +176,15 @@ export function startStudio(
   let fetched: { q: string; data: Fetched } | null = null;
   let lengthChosen = false;
   let unitsChosen = false;
+  /** How far back the camera rides (scene.ts `zoom`), and the holds at
+   * the launch and on the closing view, if an address set them. */
+  let zoom = 1;
+  let zoomChosen = false;
+  const holdsAsked = new URLSearchParams(location.search);
+  const holdOf = (k: string) => (holdsAsked.has(k) && Number.isFinite(Number(holdsAsked.get(k)))
+    ? Math.max(0, Number(holdsAsked.get(k))) : undefined);
+  const holdStartS = holdOf("hs");
+  const holdEndS = holdOf("he");
 
   // ---- a link to this film ----
   /** The address of the film showing. It carries a length or units only
@@ -192,6 +201,7 @@ export function startStudio(
     if (made.name) a.set("name", made.name);
     if (made.s) a.set("s", String(made.s));
     if (made.u) a.set("u", made.u === "metric" ? "km" : "mi");
+    if (made.z) a.set("z", String(made.z));
     return a;
   };
   const setAddress = () => {
@@ -304,6 +314,9 @@ export function startStudio(
         imported: flight.imported,
         units,
         seconds,
+        zoom,
+        holdStartS,
+        holdEndS,
         // Asked afresh for each film: a page left open overnight must not
         // go on calling yesterday's balloon flying.
         ending: endingOf(flight.data, flight.until, flight.short),
@@ -445,6 +458,7 @@ export function startStudio(
     const built = {
       q, name: flightName, key: wantedKey(q, flightName), seconds,
       s: lengthChosen ? seconds : undefined, u: unitsChosen ? units : undefined,
+      z: zoomChosen ? zoom : undefined,
       band: data.band,
     };
     curtain("Rendering…");
@@ -492,7 +506,7 @@ export function startStudio(
     return [q.callsign, q.channel, q.band ?? "", q.from, q.to ?? ""].join("|");
   }
   function wantedKey(q: FlightQuery, flightName: string): string {
-    return [flightKey(q), flightName, seconds, units].join("|");
+    return [flightKey(q), flightName, seconds, units, zoom].join("|");
   }
   /** The button: "Make reel" until there is a reel of one's own, then
    * out of the way until the form, length or units ask for a different
@@ -553,7 +567,7 @@ export function startStudio(
   /** Hours of forecast to draw past the last report, if asked for. */
   const forecastH = () => (forecastBox.checked ? Number(filesIn.dataset.forecast) || 48 : 0);
   forecastBox.addEventListener("change", () => refresh());
-  const loadedKey = () => [seconds, units, forecastH()].join("|");
+  const loadedKey = () => [seconds, units, zoom, forecastH()].join("|");
   async function makeFromFiles(list: File[]): Promise<void> {
     fetching?.abort();
     frame.scrollIntoView({ behavior: "smooth", block: "nearest" });
@@ -671,8 +685,17 @@ export function startStudio(
       refresh();
     });
   }
+  for (const b of document.querySelectorAll<HTMLButtonElement>("[data-zoom]")) {
+    b.addEventListener("click", () => {
+      zoom = Number(b.dataset.zoom);
+      zoomChosen = true;
+      pick("zoom", b.dataset.zoom!);
+      refresh();
+    });
+  }
   pick("seconds", String(seconds));
   pick("units", units);
+  pick("zoom", String(zoom));
 
   // ---- saving it ----
   function setFile(next: File | null) {
@@ -757,7 +780,12 @@ export function startStudio(
   // It can ask for a length and units too, which is how scripts/render.mjs
   // sets them.
   const asked = new URLSearchParams(location.search);
-  if ([15, 20, 30, 60].includes(Number(asked.get("s")))) {
+  if (Number(asked.get("z")) >= 0.5 && Number(asked.get("z")) <= 6) {
+    zoom = Number(asked.get("z"));
+    zoomChosen = true;
+    pick("zoom", String(zoom));
+  }
+  if ([15, 20, 30, 60, 90, 120].includes(Number(asked.get("s")))) {
     lengthChosen = true;
     setSeconds(Number(asked.get("s")));
   }

@@ -27,6 +27,8 @@ import { canExport, exportMp4 } from "./export";
 import {
   fetchFlight, MAX_DAYS, metaFor, parseFlightLink, type Fetched, type FlightQuery,
 } from "./fetch";
+import { importFlight, type ImportedFlight, type InputFile } from "../import/flight";
+import { buildImportedPath, type ImportedPath } from "./importpath";
 import { createReel, type Reel } from "./scene";
 import { startStar } from "./star";
 
@@ -40,6 +42,10 @@ interface Flight {
   short: boolean;
   /** Said under the film when it is not the whole flight. */
   note?: string;
+  /** A flight read from files: its path, built for the film. `data` is
+   * then empty but for the reports, as ghosts, for when it was heard. */
+  imported?: ImportedPath;
+  reports?: number;
 }
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -295,6 +301,7 @@ export function startStudio(
         track: flight.data.track,
         ghosts: flight.data.ghosts,
         spoofed: flight.data.spoofed,
+        imported: flight.imported,
         units,
         seconds,
         // Asked afresh for each film: a page left open overnight must not
@@ -340,7 +347,7 @@ export function startStudio(
   }
 
   const describe = (f: Flight) => {
-    const t = f.data.track;
+    const t = f.imported ? f.data.ghosts : f.data.track;
     const days = (parseUtc(t.at(-1)!.utc).getTime() - parseUtc(t[0]!.utc).getTime()) / (24 * HOUR);
     // Whole days gone by, as the film's own clock counts them.
     const long = days >= 2 ? `${Math.floor(days)} days` : `${Math.floor(days * 24)} hours`;
@@ -361,6 +368,8 @@ export function startStudio(
     if (!example) { curtain("Enter a flight to see it here."); return; }
     curtain("Loading…");
     await show(example);
+    // Files loaded while the example was on its way have the stage now.
+    if (loaded) return;
     made = null;
     document.title = pitch.title;
     caption.textContent = describe(example);
@@ -448,6 +457,8 @@ export function startStudio(
     curtain(null);
     go.disabled = false;
     tools.hidden = false;
+    loaded = null;
+    for (const b of document.querySelectorAll<HTMLButtonElement>("[data-copy-link]")) b.hidden = false;
     panel.classList.add("ready");
     caption.textContent = describe(flight);
     made = built;
@@ -490,6 +501,11 @@ export function startStudio(
   function refresh(): void {
     const q = query(false);
     const current = !!made && !!q && wantedKey(q, nameValue()) === made.key;
+    if (loaded && !made && !q) {
+      go.textContent = "Update reel";
+      go.hidden = loaded.key === loadedKey();
+      return;
+    }
     go.textContent = made ? "Update reel" : "Make reel";
     // Someone sent a film has no form to make one from, only its length
     // and units to change.
@@ -524,6 +540,96 @@ export function startStudio(
   for (const field of [callsign, channel]) {
     field.addEventListener("input", () => { form.dataset.band = ""; });
   }
+
+  // ---- a flight from files ----
+  /** Traquito CSVs and HYSPLIT tdumps, for a tracker that sends no U4B
+   * telemetry and so cannot be read from wspr.live by channel. Read here,
+   * in the browser, like everything else; nothing is sent anywhere. */
+  const filesIn = $<HTMLInputElement>("f-files");
+  /** The flight from the files last loaded, and what its film was made
+   * with: a new length or units rebuilds it from these. */
+  let loaded: { flight: ImportedFlight; until: number; key: string } | null = null;
+  const loadedKey = () => [seconds, units].join("|");
+  async function makeFromFiles(list: File[]): Promise<void> {
+    fetching?.abort();
+    frame.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    curtain("Reading files…");
+    let flight: ImportedFlight;
+    try {
+      const files: InputFile[] = await Promise.all(list.map(async (f) => ({ name: f.name, text: await f.text() })));
+      flight = importFlight(files, {
+        from: filesIn.dataset.from || undefined,
+        wakeGapH: Number(filesIn.dataset.wake) || undefined,
+      });
+    } catch (err) {
+      return fail(`Couldn’t read the files: ${(err as Error).message}`);
+    }
+    // The exports were made when the CSVs were saved: what the balloon
+    // was looked for up to, for what the film may say of it now.
+    const csvTimes = list.filter((f) => /\.csv$/i.test(f.name)).map((f) => f.lastModified);
+    const until = Math.max(parseUtc(flight.lastUtc).getTime(), ...csvTimes);
+    loaded = { flight, until, key: "" };
+    await showLoaded();
+  }
+  async function showLoaded(): Promise<void> {
+    if (!loaded) return;
+    const { flight, until } = loaded;
+    const span = parseUtc(flight.lastUtc).getTime() - parseUtc(flight.firstUtc).getTime();
+    if (!lengthChosen) setSeconds(span < 36 * HOUR ? 15 : 20);
+    let path: ImportedPath;
+    try {
+      path = buildImportedPath(flight);
+    } catch (err) {
+      return fail(`Couldn’t build the reel: ${(err as Error).message}`);
+    }
+    const bands = [...new Set(flight.reports.map((r) => r.band).filter(Boolean))].join("+");
+    const ghosts = flight.reports.map((r) => ({
+      utc: r.utc, grid4: r.grid4, lat: r.lat, lon: r.lon, rx_station_count: r.rx_count,
+    }));
+    const f: Flight = {
+      meta: {
+        flight_id: name.value.trim().slice(0, 12), callsign: flight.callsign ?? "",
+        band: bands || "?", channel: 0,
+        launch_utc: flight.firstUtc, end_utc: null, launch_lat: null, launch_lon: null,
+        status: Date.now() - parseUtc(flight.lastUtc).getTime() < QUIET_MS ? "live" : "closed",
+        close_reason: null,
+      },
+      data: { track: [], ghosts, spoofed: [] },
+      mine: true, until, short: false, imported: path, reports: flight.reports.length,
+      note: flight.segments.some((s) => s.kind === "backfill") ? "nights modelled with HYSPLIT" : undefined,
+    };
+    curtain("Rendering…");
+    try {
+      await show(f);
+    } catch (err) {
+      return fail(`Couldn’t build the reel: ${(err as Error).message}`);
+    }
+    curtain(null);
+    made = null;
+    loaded!.key = loadedKey();
+    tools.hidden = false;
+    panel.classList.add("ready");
+    // A film from files has no address: there is nothing a link could
+    // fetch it from.
+    for (const b of document.querySelectorAll<HTMLButtonElement>("[data-copy-link]")) b.hidden = true;
+    caption.textContent = describe(f);
+    history.replaceState(null, "", location.pathname);
+    document.title = `${f.meta.callsign || "Flight"} · Pico Flight Reel`;
+    refresh();
+    act("Reel made", { days: Math.round(span / (24 * HOUR)), reports: flight.reports.length, by: "files" });
+  }
+  filesIn.addEventListener("change", () => {
+    const list = [...(filesIn.files ?? [])];
+    filesIn.value = "";
+    if (list.length) void makeFromFiles(list);
+  });
+  // The button, while a film from files is up and the form is empty,
+  // rebuilds that film with the new length or units.
+  go.addEventListener("click", (ev) => {
+    if (!loaded || query(false)) return;
+    ev.preventDefault();
+    void showLoaded();
+  });
 
   // ---- the film's length and units ----
   const pick = (group: string, value: string) => {

@@ -102,6 +102,12 @@
 
           <button id="f-go" form="make" class="primary" type="submit">Make reel</button>
           <p id="make-note" class="fine">Works with 20&nbsp;m U4B trackers like Traquito. Runs entirely in your browser.</p>
+          <p class="fine files">
+            No U4B telemetry?
+            <label class="inline" for="f-files" tabindex="0">Load files</label>:
+            Traquito CSV exports, and any HYSPLIT tdumps for the nights.
+            <input id="f-files" type="file" multiple accept=".csv,.txt,text/csv,text/plain" hidden />
+          </p>
 
           <div id="tools" class="tools" hidden>
             <div class="row actions">

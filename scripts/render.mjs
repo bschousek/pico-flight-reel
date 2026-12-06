@@ -6,12 +6,15 @@
  *   npm run render -- KR4OGH 178 2026-11-11 PT02       with a name for the flight
  *   npm run render -- KR4OGH 178 2026-11-11 --seconds 30 --units km
  *   npm run render -- ZS1ERZ 24 2025-12-16 --band 10m   a flight not on 20 m
+ *   npm run render -- --input infiles/                  a flight from files: Traquito
+ *                                                        CSVs and HYSPLIT tdumps
+ *   npm run render -- --input infiles/ --from 2026-11-27 --wake 3
  *
  * Writes renders/<callsign>[-<name>]-flight-reel.mp4. Needs the system
  * Chrome. There is no second renderer here: a film from this is the film
  * the page would have handed over.
  */
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
@@ -24,29 +27,54 @@ const option = (name) => {
   return i >= 0 ? args[i + 1] : undefined;
 };
 const plain = args.filter((a, i) => !a.startsWith("--") && !args[i - 1]?.startsWith("--"));
+const input = option("input");
 const [callsign, channel, from, name] = plain;
-if (!callsign || !channel || !from) {
+if (!input && (!callsign || !channel || !from)) {
   console.error("usage: npm run render -- <callsign> <channel> <launch day> [name] [--seconds 15|20|30|60] [--units mi|km]");
+  console.error("       npm run render -- --input <folder or file,file> [--from YYYY-MM-DD] [--wake hours] [--seconds ..] [--units ..]");
   process.exit(1);
 }
-const query = new URLSearchParams({ cs: callsign, ch: channel, from });
-if (name) query.set("name", name);
+/** The files to load: every CSV and .txt in a folder, or a list. */
+const inputFiles = !input ? [] : input.split(",").flatMap((p) => statSync(p).isDirectory()
+  ? readdirSync(p).filter((n) => /\.(csv|txt)$/i.test(n)).map((n) => resolve(p, n))
+  : [resolve(p)]);
+if (input && !inputFiles.length) {
+  console.error(`no .csv or .txt files in ${input}`);
+  process.exit(1);
+}
+const query = input ? new URLSearchParams() : new URLSearchParams({ cs: callsign, ch: channel, from });
+if (name && !input) query.set("name", name);
 if (option("band")) query.set("band", option("band"));
 if (option("seconds")) query.set("s", option("seconds"));
 if (option("units")) query.set("u", option("units"));
 
-const server = await createServer({ root, logLevel: "warn", server: { port: 4340, host: "127.0.0.1" } });
+const server = await createServer({ root, logLevel: "warn", server: { port: 4340, host: "127.0.0.1",
+  // What is written to renders/ is no change to the page; on Windows,
+  // watching a file while it is written fails (EBUSY) and takes Vite down.
+  watch: { ignored: ["**/renders/**"] } } });
 await server.listen();
 const origin = server.resolvedUrls.local[0].replace(/\/$/, "");
-const browser = await chromium.launch({
-  channel: "chrome", headless: true,
-  args: ["--ignore-gpu-blocklist", "--enable-gpu", "--use-angle=metal"],
+// The system Chrome, or on a machine without it, Edge, which is the same
+// engine and is on every Windows.
+const launch = (channel) => chromium.launch({
+  channel, headless: true,
+  args: ["--ignore-gpu-blocklist", "--enable-gpu",
+    `--use-angle=${process.platform === "darwin" ? "metal" : process.platform === "win32" ? "d3d11" : "default"}`],
 });
+const browser = await launch("chrome").catch(() => launch("msedge"));
 let failed = false;
 try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, acceptDownloads: true });
   page.on("pageerror", (e) => console.error(`page error: ${e.message}`));
   await page.goto(`${origin}/?${query}`);
+  if (input) {
+    // As a visitor would: the files given to the page's picker.
+    await page.$eval("#f-files", (el, o) => {
+      if (o.from) el.dataset.from = o.from;
+      if (o.wake) el.dataset.wake = o.wake;
+    }, { from: option("from"), wake: option("wake") });
+    await page.setInputFiles("#f-files", inputFiles);
+  }
   const visible = (id) => page.waitForFunction((i) => !document.getElementById(i).hidden, id, { timeout: 600000 });
   // Made, or refused with a reason on the veil.
   await Promise.race([visible("tools"), visible("veil-back")]);

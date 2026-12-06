@@ -24,7 +24,7 @@ import { Map as MapGL, setMaxParallelImageRequests, setWorkerUrl } from "maplibr
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { TILE_URL } from "../pico/basemap";
-import { parseUtc } from "../pico/format";
+import { fmtDuration, parseUtc } from "../pico/format";
 import { RECORDS, summarize, type CrossingKey } from "../pico/records";
 import type { FlightMeta, GhostPoint, TrackPoint } from "../pico/types";
 import * as u from "../pico/units";
@@ -39,7 +39,7 @@ import {
 import placesUrl from "../data/places.json?url";
 import { overLine, placeFinder, type PlaceData } from "./places";
 import type { Ending } from "./ending";
-import { paintHud, type HudState } from "./hud";
+import { KIND_COLOUR, paintHud, type HudState } from "./hud";
 import { skyLayer, toGlobe, type Camera } from "./sky";
 import { CREDIT, MARBLE_URL } from "./sources";
 
@@ -125,6 +125,16 @@ const RAD = Math.PI / 180;
 /** Vertical field of view. Wider than MapLibre's default: the horizon
  * curves more and the ground comes past faster. */
 const FOV_DEG = 40;
+/** How the line is drawn, by what it rests on: heard, a silence (the
+ * dashboard's dashes), and for a flight from files, modelled, guessed and
+ * forecast. Widths and dashes in units of the frame's line. */
+const LINE_STYLES: { colour: string; glow: string; blur: number; width: number; dash: number[] | null }[] = [
+  { colour: "rgba(224, 244, 255, 0.98)", glow: "rgba(125, 211, 252, 0.9)", blur: 10, width: 2.6, dash: null },
+  { colour: "rgba(186, 230, 253, 0.7)", glow: "rgba(125, 211, 252, 0.9)", blur: 4, width: 1.7, dash: [5, 6] },
+  { colour: "rgba(160, 200, 235, 0.62)", glow: "rgba(125, 211, 252, 0.6)", blur: 3, width: 1.8, dash: [7, 5] },
+  { colour: "rgba(186, 210, 240, 0.42)", glow: "rgba(125, 211, 252, 0.3)", blur: 2, width: 2.0, dash: [0.1, 5] },
+  { colour: "rgba(251, 191, 36, 0.85)", glow: "rgba(251, 191, 36, 0.7)", blur: 5, width: 1.9, dash: [8, 6] },
+];
 /** The pull-back at the end, in seconds, and how long the clock takes to
  * coast to a stop before it. */
 const REVEAL_S = 3.4;
@@ -319,6 +329,7 @@ export async function createReel(opts: ReelOptions): Promise<Reel> {
     over: null,
     end: { show: 0, figure: "", unit: "", lines: [], cta: opts.cta ?? "" },
     credit: opts.madeWith ? `${opts.madeWith} · ${CREDIT}` : CREDIT,
+    timeline: null,
   };
 
   // ---- the globe ----
@@ -660,12 +671,16 @@ export async function createReel(opts: ReelOptions): Promise<Reel> {
 
   // ---- the numbers ----
   const ending: Ending = opts.hours ? "cut" : opts.ending ?? "cut";
-  const lastDay = new Date(path.endMs).toLocaleDateString("en-US", {
+  /** The last report: the end of the film, unless a forecast is drawn on
+   * past it. What the closing card says is of the flight to here. */
+  const heardEndMs = imported?.lastReportMs ?? path.endMs;
+  const heardSpanMs = heardEndMs - path.startMs;
+  const lastDay = new Date(heardEndMs).toLocaleDateString("en-US", {
     month: "short", day: "numeric", timeZone: "UTC",
   }).toUpperCase();
   const days = spanMs / 86400000;
   const clockStepH = stepFor(hoursPerSecond, 2.5, [1, 2, 3, 6, 12, 24]);
-  const total = u.distance(path.totalKm, units);
+  const total = u.distance(imported?.heardKm ?? path.totalKm, units);
   const distStep = stepFor(total.value / chaseS, 5, [1, 5, 10, 25, 50, 100, 250, 500, 1000]);
   const altStep = units === "imperial" ? 500 : 100;
   const fmt = (n: number) => Math.round(n).toLocaleString("en-US");
@@ -704,7 +719,10 @@ export async function createReel(opts: ReelOptions): Promise<Reel> {
     const over = done && ending === "silent";
     const quiet = !a.heard || over;
     const sp = held(t, 3);
-    const dist = u.distance(held(t, 6).distanceKm, units).value;
+    // Distance is what was flown: it stops at the last report, and a
+    // forecast past it adds nothing.
+    const flownKm = Math.min(held(t, 6).distanceKm, imported?.heardKm ?? Infinity);
+    const dist = u.distance(flownKm, units).value;
     const labels = u.unitLabels(units);
     hud.stats = [
       days > 3
@@ -713,10 +731,12 @@ export async function createReel(opts: ReelOptions): Promise<Reel> {
         : { label: "ELAPSED", value: `${Math.floor(h)}`, unit: "h", quiet: false },
       // A height only drawn, not known (a flight from files, awake), is
       // not given as a number.
-      a.altitudeSource === "assumed"
-        ? { label: "ALTITUDE", unit: "", quiet: true, value: "—" }
-        : { label: a.altitudeSource === "modelled" ? "ALT · MODEL" : "ALTITUDE", unit: labels.altitude, quiet,
-          value: fmt(Math.round(u.altitude(a.altitudeM, units).value / altStep) * altStep) },
+      // A height that is not a reading (a flight from files) is shown
+      // greyed, and labelled for what it is: the model's, or the float
+      // height and climb taken for it.
+      { label: a.altitudeSource === "modelled" ? "ALT · MODEL" : a.altitudeSource === "assumed" ? "ALT · ASSUMED" : "ALTITUDE",
+        unit: labels.altitude, quiet: quiet || !!a.altitudeSource,
+        value: fmt(Math.round(u.altitude(a.altitudeM, units).value / altStep) * altStep) },
       { label: "SPEED", unit: labels.speed, quiet,
         value: fmt(Math.round(u.speed(sp.speedKt, units).value / 5) * 5) },
       { label: "DISTANCE", unit: labels.distance, quiet: false,
@@ -724,8 +744,14 @@ export async function createReel(opts: ReelOptions): Promise<Reel> {
     ];
 
     const sunlit = dot(a.pos, sunVector(ms)) > -0.05;
+    // A flight from files says what the line rests on when it was not
+    // heard: HYSPLIT's model, a guess, or the forecast.
+    const resting = a.kind === "modelled" ? " · MODEL" : a.kind === "guessed" ? " · GUESS" : null;
     hud.status = over ? `LAST HEARD ${lastDay}`
-      : a.heard ? "TRANSMITTING" : sunlit ? "NO SIGNAL" : "ASLEEP · NO SUN";
+      : a.heard ? "TRANSMITTING"
+      : a.kind === "forecast" ? "FORECAST"
+      : resting ? (sunlit ? "SILENT" : "ASLEEP") + resting
+      : sunlit ? "NO SIGNAL" : "ASLEEP · NO SUN";
     hud.heard = !over && a.heard;
 
     // Each name comes up over a fifth of a second; the line leaves as the
@@ -739,12 +765,22 @@ export async function createReel(opts: ReelOptions): Promise<Reel> {
       show: smooth(0, 0.2, at.since / OVER_HZ) * (1 - smooth(chaseS - COAST_S, chaseS, t)),
     } : null;
     hud.end.show = smooth(chaseS + 0.5, chaseS + 1.5, t);
+    if (imported) {
+      hud.timeline = {
+        parts: imported.stretches.map((p) => ({
+          from: (p.fromMs - path.startMs) / spanMs, to: (p.toMs - path.startMs) / spanMs, kind: p.kind,
+        })),
+        at: (ms - path.startMs) / spanMs,
+        show: 1 - smooth(chaseS - COAST_S, chaseS, t),
+      };
+    }
   }
   {
     // Cut short, not rounded, as the clock above it is: a flight of 10.96
     // days is not to read "10 d" and "in 11 days" on the one frame.
-    const long = days >= 2 ? `${Math.floor(days * 10) / 10} days`
-      : `${Math.floor(spanMs / 3600000)} hours`;
+    const heardDays = heardSpanMs / 86400000;
+    const long = heardDays >= 2 ? `${Math.floor(heardDays * 10) / 10} days`
+      : `${Math.floor(heardSpanMs / 3600000)} hours`;
     hud.end.figure = fmt(total.value);
     hud.end.unit = total.unit === "mi" ? "miles" : "km";
     // The furthest it has got, as the dashboard's records count it
@@ -755,9 +791,15 @@ export async function createReel(opts: ReelOptions): Promise<Reel> {
       ["atlantic", "across the Atlantic in"],
     ];
     const feat = feats.find(([key]) => summary?.values[key] != null);
+    // A flight from files makes its crossings on the line as drawn, so
+    // each is an estimate, and says so.
+    const crossed = imported && !opts.hours
+      ? feats.map(([key, words]) => [imported.crossings.find((c) => c.key === key), words] as const)
+        .find(([c]) => c) ?? null
+      : null;
     // And where that leaves it, for the whole of a flight: exactly, since
     // this line is held and has no need of settling.
-    const [lon, lat] = lonLat(path.pos(path.count - 1));
+    const [lon, lat] = lonLat(path.pos(Math.round(path.index(heardEndMs))));
     const end = find(lon, lat);
     const where = [end.feature, end.country].filter(Boolean).join(", ") || end.wide;
     hud.end.lines = [
@@ -765,11 +807,15 @@ export async function createReel(opts: ReelOptions): Promise<Reel> {
         + (ending === "flying" ? " · still flying" : "") },
       { tone: "gold", text: feat && summary
         ? `${feat[1]} ${RECORDS.find((r) => r.key === feat[0])!.fmt(summary.values[feat[0]]!, units, summary)}`
-        : "" },
+        : crossed ? `${crossed[1]} ≈${fmtDuration(crossed[0]!.ms - path.startMs)}` : "" },
       // Where it is, or was last: not for a film that stops before the
       // flight does, whose last frame is neither.
       { tone: "accent", text: ending === "cut" || !where ? ""
         : `${ending === "flying" ? "now over" : "last heard over"} ${where}` },
+      // A forecast drawn on past the last report, named as one.
+      { tone: "plain", text: path.endMs > heardEndMs
+        ? `amber: HYSPLIT forecast to ${new Date(path.endMs).toLocaleDateString("en-US", {
+          month: "short", day: "numeric", timeZone: "UTC" })}` : "" },
     ];
   }
 
@@ -778,6 +824,12 @@ export async function createReel(opts: ReelOptions): Promise<Reel> {
   const quietAt = new Uint8Array(path.count);
   for (let i = 0; i < path.count; i++) {
     quietAt[i] = path.at(path.startMs + spanMs * i / (path.count - 1)).heard ? 0 : 1;
+  }
+  /** Which of LINE_STYLES each step of the line is drawn in. */
+  const styleAt = new Uint8Array(path.count);
+  for (let i = 0; i < path.count; i++) {
+    const kind = imported?.kind(i);
+    styleAt[i] = kind === "modelled" ? 2 : kind === "guessed" ? 3 : kind === "forecast" ? 4 : quietAt[i]!;
   }
   /** A post for each report heard, thinned on a long flight to what the
    * frame can hold. */
@@ -987,16 +1039,20 @@ export async function createReel(opts: ReelOptions): Promise<Reel> {
     ctx.lineWidth = 0.9 * line;
     ctx.stroke();
     // The line itself: solid where it was heard, dashed across a silence.
-    for (const pass of [true, false]) {
+    // A flight from files tells its silences apart: dashed where HYSPLIT
+    // modelled it, dotted and faint where the line is only a guess, and
+    // amber for the forecast.
+    for (const [k, st] of LINE_STYLES.entries()) {
       ctx.save();
       ctx.beginPath();
-      strand(air, (i) => seen[i]! && seen[i + 1]! && quiet(i) === pass);
+      strand(air, (i) => seen[i]! && seen[i + 1]! && styleAt[Math.min(i, path.count - 1)] === k);
       ctx.lineJoin = "round";
-      ctx.shadowColor = "rgba(125, 211, 252, 0.9)";
-      ctx.shadowBlur = (pass ? 4 : 10) * line * dpr;
-      ctx.strokeStyle = pass ? "rgba(186, 230, 253, 0.7)" : "rgba(224, 244, 255, 0.98)";
-      ctx.lineWidth = (pass ? 1.7 : 2.6) * line;
-      if (pass) ctx.setLineDash([5 * line, 6 * line]);
+      ctx.lineCap = st.dash && st.dash[0]! < 1 ? "round" : "butt";
+      ctx.shadowColor = st.glow;
+      ctx.shadowBlur = st.blur * line * dpr;
+      ctx.strokeStyle = st.colour;
+      ctx.lineWidth = st.width * line;
+      if (st.dash) ctx.setLineDash(st.dash.map((d) => d * line));
       ctx.stroke();
       ctx.restore();
     }
@@ -1039,6 +1095,39 @@ export async function createReel(opts: ReelOptions): Promise<Reel> {
         const end = x + dir * (15 * line + ctx.measureText(launchName).width);
         const name = end > 0.03 * W && end < 0.97 * W ? launchName : "LAUNCH";
         if (y > 0.3 * H) ctx.fillText(name, x + dir * 15 * line, y + 4 * line);
+        ctx.restore();
+      }
+    }
+
+    // Where it was last heard, when a forecast goes on past it: a ring on
+    // the line, so that the closing view shows where the balloon was heard
+    // as well as where the forecast takes it.
+    if (imported && path.endMs > heardEndMs && ms > heardEndMs) {
+      const i = Math.round(path.index(heardEndMs));
+      const p = path.pos(i);
+      const km = path.alt(i) / 1000 * tall;
+      const c = clip(p, km);
+      if (!hidden(p, km) && inFrame(c)) {
+        const [x, y] = px(c);
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(x, y, 4 * line, 0, Math.PI * 2);
+        ctx.fillStyle = "#e0f4ff";
+        ctx.shadowColor = "rgba(125, 211, 252, 0.9)";
+        ctx.shadowBlur = 10 * line * dpr;
+        ctx.fill();
+        ctx.shadowBlur = 0;
+        ctx.beginPath();
+        ctx.arc(x, y, 8.5 * line, 0, Math.PI * 2);
+        ctx.strokeStyle = "rgba(125, 211, 252, 0.8)";
+        ctx.lineWidth = 1.2 * line;
+        ctx.stroke();
+        ctx.font = `600 ${11 * line}px ui-monospace, "SF Mono", Menlo, monospace`;
+        ctx.textAlign = "left";
+        ctx.shadowColor = "rgba(3, 6, 13, 0.95)";
+        ctx.shadowBlur = 5 * line * dpr;
+        ctx.fillStyle = "#bae6fd";
+        if (y > 0.3 * H) ctx.fillText(`LAST HEARD ${lastDay}`, x + 14 * line, y + 4 * line);
         ctx.restore();
       }
     }
@@ -1104,12 +1193,31 @@ export async function createReel(opts: ReelOptions): Promise<Reel> {
       ctx.fillStyle = "rgba(255, 255, 255, 0.85)";
       ctx.fill();
     }
+    // A flight from files: the balloon dims while it is not heard, and
+    // says what the line under it rests on.
+    ctx.save();
+    if (imported && !s.heard) ctx.globalAlpha = 0.72;
     drawBalloon(ctx, bx, by, {
       radius,
       fill: fillAt(s.altitudeM, floatM, groundM),
       light,
       sway: Math.sin(t * 1.7) * 0.035,
     });
+    ctx.restore();
+    const tag = imported && (t < chaseS || s.kind === "forecast")
+      ? s.kind === "modelled" ? "HYSPLIT MODEL" : s.kind === "guessed" ? "PATH GUESSED" : s.kind === "forecast" ? "FORECAST" : null
+      : null;
+    if (tag) {
+      ctx.save();
+      ctx.font = `600 ${8.5 * line}px ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace`;
+      ctx.textAlign = "center";
+      ctx.shadowColor = "rgba(3, 6, 13, 0.95)";
+      ctx.shadowBlur = 4 * line * dpr;
+      ctx.fillStyle = s.kind === "forecast" ? KIND_COLOUR.forecast : "#cfe3f5";
+      if (s.kind !== "forecast") ctx.globalAlpha = 1 - smooth(chaseS - COAST_S, chaseS, t);
+      ctx.fillText(tag, bx, by - radius * 1.55);
+      ctx.restore();
+    }
   }
 
   // ---- frames ----

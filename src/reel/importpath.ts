@@ -13,10 +13,12 @@
  *
  * Height: the reports carry none. Where a run gives one it is used, and
  * marked as modelled; elsewhere the balloon is drawn at an assumed float
- * height, marked as assumed, which the film must not show as a number.
+ * height, reached by a steady climb from the ground over the first hours
+ * after launch, and marked as assumed wherever it is shown.
  */
 import type { ImportedFlight, ModelPoint } from "../import/flight";
 import { flightLegs, unwrapLons } from "../pico/basemap";
+import { eastAtlanticLon, type CrossingKey } from "../pico/records";
 import { parseUtc } from "../pico/format";
 import {
   add, cross, dot, EARTH_KM, len, norm, scale, slerp, sub, unit,
@@ -38,6 +40,13 @@ export interface ImportedPath extends FlightPath {
   lastReportMs: number;
   /** The height drawn where none is known. */
   assumedFloatM: number;
+  /** Distance along the line to the last report: what was flown, without
+   * the forecast. */
+  heardKm: number;
+  /** The crossings the line makes up to the last report (the dashboard's
+   * three: pico/records.ts), each when it was made. Estimates, always: the
+   * line is through grid squares and across modelled and guessed nights. */
+  crossings: { key: CrossingKey; ms: number }[];
 }
 
 export interface ImportedPathOptions {
@@ -46,6 +55,13 @@ export interface ImportedPathOptions {
   /** The height to draw the balloon at where nothing gives one. Without,
    * the median of the HYSPLIT heights, or 11 km with no runs at all. */
   floatM?: number;
+  /** When it was launched, "YYYY-MM-DD HH:MM:SS"; the first report without. */
+  launchUtc?: string | null;
+  /** Hours from launch to float, climbing steadily from the ground. Default
+   * 4; 0 starts the balloon at float. */
+  ascentH?: number;
+  /** The ground at the launch site, metres. Default 0. */
+  groundM?: number;
 }
 
 const ms = (utc: string) => parseUtc(utc).getTime();
@@ -143,10 +159,31 @@ export function buildImportedPath(f: ImportedFlight, o: ImportedPathOptions = {}
     const f = b.t > a.t ? Math.min(1, Math.max(0, (t - a.t) / (b.t - a.t))) : 0;
     return slerp(a.v, b.v, f);
   };
-  // Height: the run's where there is one, the assumed float elsewhere.
-  const hMs: number[] = [];
-  const hM: number[] = [];
-  for (const p of line) { hMs.push(p.t); hM.push(p.h ?? assumedFloatM); }
+  // Height: the run's where there is one; elsewhere the assumed float,
+  // climbed to from the ground in a straight line after launch.
+  const runs: { ms: number[]; h: number[] }[] = [];
+  {
+    let cur: { ms: number[]; h: number[] } | null = null;
+    for (const p of line) {
+      if (p.h === null || !Number.isFinite(p.h)) { cur = null; continue; }
+      if (!cur) runs.push(cur = { ms: [], h: [] });
+      cur.ms.push(p.t);
+      cur.h.push(p.h);
+    }
+  }
+  const launchMs = o.launchUtc ? ms(o.launchUtc) : repMs[0]!;
+  const ascentMs = (o.ascentH ?? 4) * H;
+  const groundM = o.groundM ?? 0;
+  const assumedAt = (t: number) => (ascentMs > 0 && t < launchMs + ascentMs
+    ? groundM + (assumedFloatM - groundM) * Math.max(0, t - launchMs) / ascentMs
+    : assumedFloatM);
+  const altAt = (t: number, kind: Kind): number => {
+    if (kind === "modelled" || kind === "forecast") {
+      const r = runs.find((x) => t >= x.ms[0]! - 2 * H && t <= x.ms.at(-1)! + 2 * H);
+      if (r) return interp(r.ms, r.h, t);
+    }
+    return assumedAt(t);
+  };
 
   const count = Math.max(600, Math.min(6000, Math.round(span / (4 * 60 * 1000))));
   const step = span / (count - 1);
@@ -156,8 +193,9 @@ export function buildImportedPath(f: ImportedFlight, o: ImportedPathOptions = {}
   for (let i = 0; i < count; i++) {
     const t = startMs + i * step;
     raw.push(rawPos(t));
-    rawAlt.push(interp(hMs, hM, t));
-    kinds.push(kindAt(t));
+    const k = kindAt(t);
+    kinds.push(k);
+    rawAlt.push(altAt(t, k));
   }
 
   // A square's centre is up to 80 km from the balloon, so the line through
@@ -167,7 +205,9 @@ export function buildImportedPath(f: ImportedFlight, o: ImportedPathOptions = {}
   const pos = smooth(raw, mixVec, sigma);
   pos[0] = raw[0]!;
   pos[count - 1] = raw[count - 1]!;
-  const alt = smooth(rawAlt, mixNum, sigma / 2);
+  // Smoothed, but not through the climb, which is to start on the ground.
+  const alt = smooth(rawAlt, mixNum, sigma / 2).map((a, i) =>
+    (startMs + i * step < launchMs + ascentMs + 0.5 * H ? rawAlt[i]! : a));
 
   // Distance along the line drawn, and speed from it over an hour.
   const cumKm = [0];
@@ -203,6 +243,32 @@ export function buildImportedPath(f: ImportedFlight, o: ImportedPathOptions = {}
   };
   const sortedSpeed = [...speed].sort((a, b) => a - b);
 
+  // The crossings, on the line as drawn, up to the last report: longitude
+  // unwrapped along it, so the date line is crossed and not jumped.
+  const lastI = Math.round(index(lastReportMs));
+  const lons: number[] = [];
+  const lats: number[] = [];
+  for (let i = 0; i <= lastI; i++) {
+    const v = pos[i]!;
+    let lon = Math.atan2(v[1], v[0]) * 180 / Math.PI;
+    if (i > 0) { while (lon - lons[i - 1]! > 180) lon -= 360; while (lon - lons[i - 1]! < -180) lon += 360; }
+    lons.push(lon);
+    lats.push(Math.asin(Math.max(-1, Math.min(1, v[2]))) * 180 / Math.PI);
+  }
+  const lon0 = lons[0]!;
+  const lines: [CrossingKey, (lon: number, lat: number) => number][] = [
+    ["half", (lon) => Math.abs(lon - lon0) - 180],
+    ["around", (lon) => Math.abs(lon - lon0) - 360],
+  ];
+  // As the dashboard has it: an Atlantic crossing only for a flight from
+  // west of 50W, finished at the far shore.
+  if (lon0 < -50) lines.unshift(["atlantic", (lon, lat) => lon - eastAtlanticLon(lat)]);
+  const crossings: ImportedPath["crossings"] = [];
+  for (const [key, past] of lines) {
+    const i = lons.findIndex((lon, k) => past(lon, lats[k]!) >= 0);
+    if (i > 0) crossings.push({ key, ms: startMs + i * step });
+  }
+
   return {
     startMs,
     endMs,
@@ -218,6 +284,8 @@ export function buildImportedPath(f: ImportedFlight, o: ImportedPathOptions = {}
     stretches,
     lastReportMs,
     assumedFloatM,
+    heardKm: lerpAt(cumKm, index(lastReportMs)),
+    crossings,
     at(t): Sample {
       const fi = index(t);
       const i = Math.min(count - 2, Math.floor(fi));
@@ -233,7 +301,8 @@ export function buildImportedPath(f: ImportedFlight, o: ImportedPathOptions = {}
         heard: kind === "heard",
         temperatureC: NaN,
         kind,
-        altitudeSource: kind === "modelled" || kind === "forecast" ? "modelled" : "assumed",
+        altitudeSource: (kind === "modelled" || kind === "forecast") && runs.some((x) => t >= x.ms[0]! && t <= x.ms.at(-1)!)
+          ? "modelled" : "assumed",
       };
     },
   };

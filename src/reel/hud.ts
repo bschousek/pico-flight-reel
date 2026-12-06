@@ -26,6 +26,17 @@ const WIDEST_STATUS = "LAST HEARD NOV 30";
 
 export interface HudStat { label: string; value: string; unit: string; quiet: boolean }
 
+/** What a stretch of a flight from files rests on (importpath.ts). */
+export type TimelineKind = "heard" | "modelled" | "guessed" | "forecast";
+
+/** The colour each kind is drawn in, on the bar and in its legend. */
+export const KIND_COLOUR: Record<TimelineKind, string> = {
+  heard: "#bae6fd",
+  modelled: "#6b9bc0",
+  guessed: "#46536f",
+  forecast: GOLD,
+};
+
 export interface HudState {
   callsign: string;
   /** The flight's own name beside the callsign, if it has one. */
@@ -44,6 +55,10 @@ export interface HudState {
     cta: string;
   };
   credit: string;
+  /** A thin bar under the numbers: the whole film's time, stretch by
+   * stretch, as fractions of it, and where it is now. For a flight from
+   * files only. */
+  timeline: { parts: { from: number; to: number; kind: TimelineKind }[]; at: number; show: number } | null;
 }
 
 type Ctx = CanvasRenderingContext2D;
@@ -172,6 +187,43 @@ export function paintHud(ctx: Ctx, W: number, H: number, dpr: number, s: HudStat
     ctx.fillStyle = DIM;
     ctx.fillText(stat.unit, x + w + 0.67 * u, 45.8 * u);
   });
+
+  // ---- what the film rests on, and when ----
+  if (s.timeline && s.timeline.show > 0.004) {
+    const tl = s.timeline;
+    const y = 48.7 * u;
+    const h = 0.55 * u;
+    const span = right - left;
+    ctx.save();
+    ctx.globalAlpha = tl.show;
+    ctx.fillStyle = "rgba(159, 176, 214, 0.18)";
+    ctx.fillRect(left, y, span, h);
+    for (const p of tl.parts) {
+      ctx.fillStyle = KIND_COLOUR[p.kind];
+      ctx.fillRect(left + p.from * span, y, Math.max(0.15 * u, (p.to - p.from) * span), h);
+    }
+    // Now: a bright tick through the bar.
+    const x = left + Math.min(1, Math.max(0, tl.at)) * span;
+    ctx.fillStyle = "#ffffff";
+    ctx.shadowColor = "rgba(255, 255, 255, 0.9)";
+    ctx.shadowBlur = 0.8 * u * dpr;
+    ctx.fillRect(x - 0.18 * u, y - 0.75 * u, 0.36 * u, h + 1.5 * u);
+    ctx.shadowBlur = 0;
+    // Its legend: only the kinds the film has.
+    ctx.font = `400 ${1.5 * u}px ${MONO}`;
+    const words: [TimelineKind, string][] = [
+      ["heard", "HEARD"], ["modelled", "HYSPLIT"], ["guessed", "GUESSED"], ["forecast", "FORECAST"],
+    ];
+    let at = left;
+    for (const [kind, word] of words) {
+      if (!tl.parts.some((p) => p.kind === kind)) continue;
+      ctx.fillStyle = KIND_COLOUR[kind];
+      ctx.fillRect(at, y + h + 1.15 * u, 1.3 * u, 0.5 * u);
+      ctx.fillStyle = DIM;
+      at += 1.9 * u + spaced(ctx, word, at + 1.9 * u, y + h + 1.95 * u, 0.2 * u) + 2.6 * u;
+    }
+    ctx.restore();
+  }
 
   // ---- what it is over ----
   if (s.over && s.over.show > 0.004) {

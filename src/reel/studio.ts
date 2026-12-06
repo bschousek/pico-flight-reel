@@ -549,7 +549,11 @@ export function startStudio(
   /** The flight from the files last loaded, and what its film was made
    * with: a new length or units rebuilds it from these. */
   let loaded: { flight: ImportedFlight; until: number; key: string } | null = null;
-  const loadedKey = () => [seconds, units].join("|");
+  const forecastBox = $<HTMLInputElement>("f-forecast");
+  /** Hours of forecast to draw past the last report, if asked for. */
+  const forecastH = () => (forecastBox.checked ? Number(filesIn.dataset.forecast) || 48 : 0);
+  forecastBox.addEventListener("change", () => refresh());
+  const loadedKey = () => [seconds, units, forecastH()].join("|");
   async function makeFromFiles(list: File[]): Promise<void> {
     fetching?.abort();
     frame.scrollIntoView({ behavior: "smooth", block: "nearest" });
@@ -579,7 +583,12 @@ export function startStudio(
     if (!lengthChosen) setSeconds(span < 36 * HOUR ? 15 : 20);
     let path: ImportedPath;
     try {
-      path = buildImportedPath(flight, { floatM: flight.about.floatM ?? undefined });
+      path = buildImportedPath(flight, {
+        floatM: flight.about.floatM ?? undefined,
+        launchUtc: flight.about.launchUtc ?? flight.firstUtc,
+        ascentH: filesIn.dataset.ascent !== undefined ? Number(filesIn.dataset.ascent) : undefined,
+        forecastH: forecastH(),
+      });
     } catch (err) {
       return fail(`Couldn’t build the reel: ${(err as Error).message}`);
     }

@@ -9,6 +9,8 @@
  *   npm run render -- --input infiles/                  a flight from files: Traquito
  *                                                        CSVs and HYSPLIT tdumps
  *   npm run render -- --input infiles/W0JH-reel-input.json   a reel input file
+ *   npm run render -- --input x.json --forecast 48 --ascent 4   with 48 h of forecast,
+ *                                                        and a 4 h climb (the default)
  *   npm run render -- --input infiles/ --from 2026-11-27 --wake 3 --exclude 2026-12-01T10:28Z
  *
  * Writes renders/<callsign>[-<name>]-flight-reel.mp4. Needs the system
@@ -32,7 +34,7 @@ const input = option("input");
 const [callsign, channel, from, name] = plain;
 if (!input && (!callsign || !channel || !from)) {
   console.error("usage: npm run render -- <callsign> <channel> <launch day> [name] [--seconds 15|20|30|60] [--units mi|km]");
-  console.error("       npm run render -- --input <folder or file,file> [--from YYYY-MM-DD] [--wake hours] [--exclude utc,utc] [--seconds ..] [--units ..]");
+  console.error("       npm run render -- --input <folder or file,file> [--from YYYY-MM-DD] [--wake hours] [--exclude utc,utc] [--forecast hours] [--ascent hours] [--seconds ..] [--units ..]");
   process.exit(1);
 }
 /** The files to load: every CSV and .txt in a folder, or a list. */
@@ -80,7 +82,13 @@ try {
       if (o.from) el.dataset.from = o.from;
       if (o.wake) el.dataset.wake = o.wake;
       if (o.exclude) el.dataset.exclude = o.exclude;
-    }, { from: option("from"), wake: option("wake"), exclude: option("exclude") });
+      if (o.ascent) el.dataset.ascent = o.ascent;
+      if (o.forecast) {
+        el.dataset.forecast = o.forecast;
+        document.getElementById("f-forecast").checked = true;
+      }
+    }, { from: option("from"), wake: option("wake"), exclude: option("exclude"),
+      ascent: option("ascent"), forecast: option("forecast") });
     await page.setInputFiles("#f-files", inputFiles);
   }
   const visible = (id) => page.waitForFunction((i) => !document.getElementById(i).hidden, id, { timeout: 600000 });
@@ -104,8 +112,19 @@ try {
   const [download] = await Promise.all([page.waitForEvent("download"), page.click("#download")]);
   const dir = join(root, "renders");
   mkdirSync(dir, { recursive: true });
-  const out = join(dir, download.suggestedFilename());
-  await download.saveAs(out);
+  // A film of the same name still open in a player is locked on
+  // Windows: the new one is saved beside it, numbered, instead.
+  const name = download.suggestedFilename();
+  let out = join(dir, name);
+  for (let n = 2; ; n++) {
+    try {
+      await download.saveAs(out);
+      break;
+    } catch (err) {
+      if (!/EBUSY|EPERM/.test(err.message) || n > 20) throw err;
+      out = join(dir, name.replace(/\.mp4$/, `-${n}.mp4`));
+    }
+  }
   console.log(`\rwrote ${out} (${await page.textContent("#saved-size")})`);
 } catch (e) {
   failed = true;

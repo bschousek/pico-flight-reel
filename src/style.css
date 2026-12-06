@@ -454,3 +454,7 @@ button, a.primary { font: inherit; cursor: pointer; }
   .seg button { padding: 0.45rem 0.25rem; }
   .toast { top: auto; bottom: 1rem; }
 }
+
+/* The forecast option, under "Load files". */
+.files .check { display: flex; align-items: center; gap: 0.45rem; margin-top: 0.45rem; cursor: pointer; }
+.files .check input { accent-color: var(--accent); margin: 0; }

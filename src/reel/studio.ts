@@ -446,7 +446,7 @@ export function startStudio(
     made = built;
     refresh();
     setAddress();
-    document.title = `${flightCard(address()!)?.id ?? q.callsign} · Flight Reel`;
+    document.title = `${flightCard(address()!)?.id ?? q.callsign} · Pico Flight Reel`;
     act("Reel made", {
       days: Math.round(span / (24 * HOUR)), reports: t.length,
       by: root.classList.contains("watching") ? "link" : "form",

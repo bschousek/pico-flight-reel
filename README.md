@@ -1,4 +1,4 @@
-# Flight Reel
+# Pico Flight Reel
 
 A pico balloon's flight as a short vertical film, made in your browser.
 

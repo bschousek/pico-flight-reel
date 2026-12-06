@@ -1,4 +1,4 @@
-/* Flight Reel. Dark, and all of it system fonts: nothing to fetch but the
+/* Pico Flight Reel. Dark, and all of it system fonts: nothing to fetch but the
    film. */
 * { box-sizing: border-box; }
 html {
@@ -170,6 +170,8 @@ button, a.primary { font: inherit; cursor: pointer; }
   text-underline-offset: 0.15em;
 }
 .own { margin: 1rem 0 0; font-size: 0.95rem; color: var(--dim); }
+/* The name already heads the column on a wide screen. */
+.own .eyebrow { display: none; }
 .quiet {
   padding: 0.35rem 0.75rem;
   border: 1px solid var(--edge);
@@ -413,13 +415,28 @@ button, a.primary { font: inherit; cursor: pointer; }
   .credits { order: 8; margin-top: 0; }
   .frame { height: auto; width: min(100% - 16px, 62dvh * 9 / 16); }
 
-  /* Come by a link to a film: the film is the page, as tall as the
-     screen has room for, and whose it is comes under it. */
-  .watching .screen { order: 2; }
-  .watching h1 { order: 3; font-size: 1.6rem; }
-  .watching .frame { width: min(100% - 16px, (100dvh - 6.2rem) * 9 / 16); }
-  /* Leave room for the frame's bezel, drawn outside it. */
-  .watching .eyebrow { margin-bottom: -0.6rem; }
+  /* Come by a link to a film: the film is the page, from the top of it
+     and as tall as the screen has room for. The film and the line under
+     it say whose it is, so the heading is kept for a screen reader only;
+     what to do with the film comes next, and the site's name last, over
+     the way to make one. */
+  .studio.watching { padding-top: max(2rem, env(safe-area-inset-top) + 1rem); }
+  .watching .pitch > .eyebrow, .watching .lede { display: none; }
+  .watching h1 {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .watching .frame { width: min(100% - 16px, (100dvh - 5.6rem) * 9 / 16); }
+  .watching #panel { margin-top: -0.4rem; }
+  .watching .tools { order: 1; padding-top: 0; border-top: 0; }
+  .watching .options { order: 2; padding-top: 0.9rem; border-top: 1px solid var(--edge); }
+  .watching #f-go { order: 3; }
+  .watching .own .eyebrow { display: block; margin: 0 0 0.5rem; font-size: 0.72rem; }
+  .watching #own { margin-top: 0.2rem; }
   .caption { letter-spacing: 0.06em; }
   .toast { left: 1rem; }
   .toast p { flex: 1; }

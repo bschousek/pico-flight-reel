@@ -5,13 +5,13 @@
  * such start: a visitor names a callsign, a channel and a launch date, and
  * the whole flight has to come from wspr.live there and then, in their
  * browser. This is that: the same queries and the same decoder
- * (src/pico/wspr/track.ts), a few days at a time from the launch forward, each
+ * (src/pico/wspr/track.ts), sixteen days at a time from the launch forward, each
  * window decoded with the fixes before it as context, the way the live
  * refresh hands it the bundled track.
  *
  * wspr.live is a free service run by one person, with a limit of twenty
  * requests a minute. A window is two requests. So the windows go out one
- * after another, a long flight's are paced to stay well inside the limit,
+ * after another, few enough that the longest flight stays inside the limit,
  * and what has been fetched is kept in the browser: coming back to a
  * flight, or changing the film's length, asks only for what is new.
  *
@@ -53,8 +53,13 @@ export interface Progress {
 const DAY = 24 * 60 * 60 * 1000;
 /** How much of a flight one window asks for. The telemetry query cannot
  * name the tracker, only its channel's lane and minute, so it brings every
- * flight that shares them: a megabyte or so a day. */
-const WINDOW_MS = 4 * DAY;
+ * flight that shares them: on the busiest of 20 m's, some 7 MB of JSON for
+ * a window this long, under 1 MB as sent, and far less on most. Sixteen
+ * days makes the longest flight read eight windows, which is as many as go
+ * out without a pause: at four days a two-month flight spent a minute
+ * waiting for a few megabytes. It is also fewer seams, and a report at a
+ * seam is one the inferred tier cannot see both neighbours of. */
+const WINDOW_MS = 16 * DAY;
 /** The longest flight fetched, from its launch day. */
 export const MAX_DAYS = 120;
 /** A flight with a launch day and no end is over once nothing has been
@@ -64,8 +69,8 @@ const SILENT_MS = 8 * DAY;
  * wrong, and the rest is not worth asking for. */
 const NOTHING_MS = 16 * DAY;
 /** Windows that may go out back to back before pacing sets in, and the
- * pace after: sixteen requests at once, then two every seven seconds, is
- * under twenty a minute however long the flight. */
+ * pace after. Sixteen requests is every window of the longest flight, so
+ * the pace is only met by one that is also looked for on a second band. */
 const BURST = 8;
 const PACE_MS = 7000;
 

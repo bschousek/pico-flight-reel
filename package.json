@@ -16,7 +16,8 @@
     "gen:example": "tsx scripts/gen-example.ts",
     "gen:lights": "node scripts/gen-lights.mjs",
     "gen:places": "node scripts/gen-places.mjs",
-    "sync:pico": "node scripts/sync-pico.mjs"
+    "sync:pico": "node scripts/sync-pico.mjs",
+    "import-check": "tsx scripts/import-check.ts"
   },
   "dependencies": {
     "@vercel/analytics": "^2.0.1",

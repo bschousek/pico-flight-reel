@@ -89,6 +89,16 @@ Use `null` for something unknown, never 0 or "".
 
 ## Rules
 
+**Flight**
+- `float_m`: the height the balloon is expected to float at, in metres, as
+  the flight's owner states it. For this flight (W0JH) it is **11000**:
+  the owner's assumption, not a measurement. Write `"float_m": 11000`, and
+  add a note saying it is assumed. Nothing else in the file changes because
+  of it: don't put it on any report's `altitude_m`, and don't write a
+  climb from launch to float anywhere. The program draws the climb itself.
+- `launch_utc`: the best launch time we know. If it is only the first
+  report's time, or approximate, say so in `notes`.
+
 **Reports**
 - Include every report of the flight's callsign that we have, from every
   band and every export, test transmissions before launch included. Mark a

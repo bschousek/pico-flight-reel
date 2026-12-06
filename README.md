@@ -16,6 +16,38 @@ is taken at its word.
 It grew out of the [KR4OGH pico balloon dashboard](https://github.com/ryanmio/kr4ogh-pico),
 whose decoder it uses.
 
+## This fork
+
+This is Brian Schousek's fork of
+[ryanmio/pico-flight-reel](https://github.com/ryanmio/pico-flight-reel).
+It adds a film of a flight that wspr.live cannot give by channel: a
+tracker that sends no U4B telemetry, such as W0JH, whose nights are
+silent and filled in from HYSPLIT model runs. What it adds:
+
+- **A flight from files:** one reel input file
+  (`pico-flight-reel/flight`), or Traquito CSV exports and HYSPLIT
+  tdumps, read in `src/import/` and turned into a path in
+  `src/reel/importpath.ts`. Loaded on the page ("Load files") or with
+  `render --input`; see [A flight from files](#a-flight-from-files).
+  `docs/reel-input-prompt.md` is the prompt that asks a Claude session
+  following the flight to write the file.
+- **What each moment rests on:** heard, modelled, guessed or forecast,
+  each drawn its own way, with a bar under the numbers showing the film
+  by them. A climb from launch to an assumed float height, shown greyed
+  as assumed. A forecast past the last report, in amber, on asking.
+- **For every film:** a hold on the launch and on the closing view (5 s
+  each), 90 s and 2 min lengths, and a wider view (View: Close, Wide,
+  Wider; `--zoom`).
+- **`render`** takes `--input`, `--forecast`, `--ascent`, `--zoom`,
+  `--hold-start` and `--hold-end`, falls back to Edge when Chrome is not
+  installed, and names a film with its length.
+- `npm run import-check` says what a set of files held and which model
+  run filled which night.
+
+`src/pico/` is untouched, so the dashboard's code can still be brought
+over as before. Changes from upstream are fetched from the `upstream`
+remote.
+
 ## What is in a reel
 
 Everything on screen is the flight's own data.
@@ -59,7 +91,7 @@ npm run channel-check  # each band's channels, against Traquito's arithmetic
 ```
 
 A reel from the terminal, made by the page itself in a headless Chrome
-(needs the system Chrome):
+(needs the system Chrome, or Edge, which it falls back to):
 
 ```sh
 npm run render -- KR4OGH 178 2026-11-11 PT02 --seconds 20 --units mi
@@ -170,7 +202,9 @@ only for what is new. A fetch stops at 120 days.
 
 ## Credits and licence
 
-MIT; see [LICENSE](LICENSE). Spots are wspr.live's. Imagery is NASA's Blue
+MIT; see [LICENSE](LICENSE). The reel is Ryan Mioduski's; the additions
+listed under [This fork](#this-fork) are Brian Schousek's, under the same
+licence. Spots are wspr.live's. Imagery is NASA's Blue
 Marble and Black Marble, and Esri's World Imagery close to the ground.
 Place names and outlines are from Natural Earth, which is in the public
 domain.

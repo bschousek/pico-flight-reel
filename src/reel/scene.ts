@@ -60,6 +60,15 @@ export interface ReelOptions {
   units: Units;
   /** Length of the film, in seconds. */
   seconds: number;
+  /** Seconds held at the launch before the clock starts, and on the
+   * closing view after the pull-back. Within `seconds`, not added to it.
+   * Each 5 by default, or an eighth of the film if that is less, so that
+   * a short film is still mostly flight. */
+  holdStartS?: number;
+  holdEndS?: number;
+  /** How far back the camera rides from the balloon: 1 as it was made,
+   * more for a wider view of the planet. */
+  zoom?: number;
   /** Only this many hours from the first fix; the whole flight without. */
   hours?: number;
   /** What the closing frames may say of the balloon now (ending.ts).
@@ -277,9 +286,18 @@ export async function createReel(opts: ReelOptions): Promise<Reel> {
     toMs: opts.hours ? parseUtc(opts.track[0]!.utc).getTime() + opts.hours * 3600000 : undefined,
   });
   const seconds = opts.seconds;
-  const chaseS = seconds - REVEAL_S;
+  const holdStart = Math.max(0, opts.holdStartS ?? Math.min(5, seconds / 8));
+  const holdEnd = Math.max(0, opts.holdEndS ?? Math.min(5, seconds / 8));
+  /** When the chase ends and the pull-back starts; how long the flight's
+   * clock runs, from the end of the hold at the launch; and when the
+   * pull-back has come to rest on the closing view. */
+  const chaseS = seconds - REVEAL_S - holdEnd;
+  const clockS = chaseS - holdStart;
+  if (!(clockS > COAST_S + 1)) throw new Error("the holds leave no time for the flight");
+  const revealEndS = chaseS + REVEAL_S - 0.5;
+  const zoom = Math.max(0.5, opts.zoom ?? 1);
   const spanMs = path.endMs - path.startMs;
-  const hoursPerSecond = spanMs / 3600000 / chaseS;
+  const hoursPerSecond = spanMs / 3600000 / clockS;
 
   // How much taller than life the height is drawn. The balloon covers
   // `reach` km of ground each second of film; drawn about four tenths of
@@ -287,7 +305,10 @@ export async function createReel(opts: ReelOptions): Promise<Reel> {
   // comes past at a speed that reads as flying.
   const reachKm = Math.max(25, path.cruiseKt * 1.852 * hoursPerSecond);
   const peakKm = path.peakAltitudeM / 1000;
-  const drawnPeakKm = Math.min(900, Math.max(peakKm * 1.5, 0.42 * reachKm));
+  // `zoom` scales the whole chase: the height drawn that much taller, the
+  // camera framed on it that much further off, so the balloon keeps its
+  // place in the frame and more of the planet comes into it.
+  const drawnPeakKm = Math.min(900, Math.max(peakKm * 1.5, 0.42 * reachKm)) * zoom;
   const tall = drawnPeakKm / peakKm;
   const groundM = opts.track[0]?.altitude_m ?? 0;
   const floatM = Math.max(meta.float_m ?? 0, path.peakAltitudeM);
@@ -436,8 +457,8 @@ export async function createReel(opts: ReelOptions): Promise<Reel> {
   /** The flight's clock at a second of film: steady through the chase,
    * coasting to a stop as the camera starts to pull away. */
   function flightFrac(t: number): number {
-    const x = Math.min(1, Math.max(0, t / chaseS));
-    const x1 = 1 - COAST_S / chaseS;
+    const x = Math.min(1, Math.max(0, (t - holdStart) / clockS));
+    const x1 = 1 - COAST_S / clockS;
     const v = 1 / (x1 + (1 - x1) / 2);
     if (x <= x1) return v * x;
     const r = (x - x1) / (1 - x1);
@@ -655,7 +676,7 @@ export async function createReel(opts: ReelOptions): Promise<Reel> {
    * it settles. */
   function poseAtTime(t: number): Pose {
     const chase = chasePose(t);
-    const f = smooth(chaseS - COAST_S, seconds - 0.5, t);
+    const f = smooth(chaseS - COAST_S, revealEndS, t);
     if (f <= 0) return chase;
     const look = slerp(chase.look, revealPose.look, f);
     const from = standOff(chase, look);
@@ -681,7 +702,7 @@ export async function createReel(opts: ReelOptions): Promise<Reel> {
   const days = spanMs / 86400000;
   const clockStepH = stepFor(hoursPerSecond, 2.5, [1, 2, 3, 6, 12, 24]);
   const total = u.distance(imported?.heardKm ?? path.totalKm, units);
-  const distStep = stepFor(total.value / chaseS, 5, [1, 5, 10, 25, 50, 100, 250, 500, 1000]);
+  const distStep = stepFor(total.value / clockS, 5, [1, 5, 10, 25, 50, 100, 250, 500, 1000]);
   const altStep = units === "imperial" ? 500 : 100;
   const fmt = (n: number) => Math.round(n).toLocaleString("en-US");
 
@@ -835,7 +856,7 @@ export async function createReel(opts: ReelOptions): Promise<Reel> {
    * frame can hold. */
   const posts: number[] = [];
   {
-    const minGap = spanMs / chaseS / 14;
+    const minGap = spanMs / clockS / 14;
     let lastMs = -Infinity;
     for (const ms of imported?.reportMs ?? opts.track.map((p) => parseUtc(p.utc).getTime())) {
       if (ms < path.startMs || ms > path.endMs || ms - lastMs < minGap) continue;
@@ -991,7 +1012,7 @@ export async function createReel(opts: ReelOptions): Promise<Reel> {
     const drawnKm = s.altitudeM / 1000 * tall;
     const sun = sunVector(ms);
     const light = smooth(-0.12, 0.16, dot(s.pos, sun));
-    const reveal = smooth(chaseS - COAST_S, seconds - 0.5, t);
+    const reveal = smooth(chaseS - COAST_S, revealEndS, t);
     const line = W / 540;
 
     // The path so far, in the air and on the ground, with now on the end.

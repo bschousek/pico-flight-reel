@@ -8,7 +8,8 @@
  *   npm run render -- ZS1ERZ 24 2025-12-16 --band 10m   a flight not on 20 m
  *   npm run render -- --input infiles/                  a flight from files: Traquito
  *                                                        CSVs and HYSPLIT tdumps
- *   npm run render -- --input infiles/ --from 2026-11-27 --wake 3
+ *   npm run render -- --input infiles/W0JH-reel-input.json   a reel input file
+ *   npm run render -- --input infiles/ --from 2026-11-27 --wake 3 --exclude 2026-12-01T10:28Z
  *
  * Writes renders/<callsign>[-<name>]-flight-reel.mp4. Needs the system
  * Chrome. There is no second renderer here: a film from this is the film
@@ -31,13 +32,19 @@ const input = option("input");
 const [callsign, channel, from, name] = plain;
 if (!input && (!callsign || !channel || !from)) {
   console.error("usage: npm run render -- <callsign> <channel> <launch day> [name] [--seconds 15|20|30|60] [--units mi|km]");
-  console.error("       npm run render -- --input <folder or file,file> [--from YYYY-MM-DD] [--wake hours] [--seconds ..] [--units ..]");
+  console.error("       npm run render -- --input <folder or file,file> [--from YYYY-MM-DD] [--wake hours] [--exclude utc,utc] [--seconds ..] [--units ..]");
   process.exit(1);
 }
 /** The files to load: every CSV and .txt in a folder, or a list. */
 const inputFiles = !input ? [] : input.split(",").flatMap((p) => statSync(p).isDirectory()
-  ? readdirSync(p).filter((n) => /\.(csv|txt)$/i.test(n)).map((n) => resolve(p, n))
-  : [resolve(p)]);
+  ? inFolder(p) : [resolve(p)]);
+/** A folder's files: its reel input files if it has any, which hold the
+ * rest; else its CSVs and tdumps. */
+function inFolder(p) {
+  const names = readdirSync(p);
+  const json = names.filter((n) => /\.json$/i.test(n));
+  return (json.length ? json : names.filter((n) => /\.(csv|txt)$/i.test(n))).map((n) => resolve(p, n));
+}
 if (input && !inputFiles.length) {
   console.error(`no .csv or .txt files in ${input}`);
   process.exit(1);
@@ -72,7 +79,8 @@ try {
     await page.$eval("#f-files", (el, o) => {
       if (o.from) el.dataset.from = o.from;
       if (o.wake) el.dataset.wake = o.wake;
-    }, { from: option("from"), wake: option("wake") });
+      if (o.exclude) el.dataset.exclude = o.exclude;
+    }, { from: option("from"), wake: option("wake"), exclude: option("exclude") });
     await page.setInputFiles("#f-files", inputFiles);
   }
   const visible = (id) => page.waitForFunction((i) => !document.getElementById(i).hidden, id, { timeout: 600000 });

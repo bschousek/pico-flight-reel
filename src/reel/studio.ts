@@ -560,13 +560,14 @@ export function startStudio(
       flight = importFlight(files, {
         from: filesIn.dataset.from || undefined,
         wakeGapH: Number(filesIn.dataset.wake) || undefined,
+        exclude: filesIn.dataset.exclude ? filesIn.dataset.exclude.split(",") : undefined,
       });
     } catch (err) {
       return fail(`Couldn’t read the files: ${(err as Error).message}`);
     }
     // The exports were made when the CSVs were saved: what the balloon
     // was looked for up to, for what the film may say of it now.
-    const csvTimes = list.filter((f) => /\.csv$/i.test(f.name)).map((f) => f.lastModified);
+    const csvTimes = list.filter((f) => /\.(csv|json)$/i.test(f.name)).map((f) => f.lastModified);
     const until = Math.max(parseUtc(flight.lastUtc).getTime(), ...csvTimes);
     loaded = { flight, until, key: "" };
     await showLoaded();
@@ -578,7 +579,7 @@ export function startStudio(
     if (!lengthChosen) setSeconds(span < 36 * HOUR ? 15 : 20);
     let path: ImportedPath;
     try {
-      path = buildImportedPath(flight);
+      path = buildImportedPath(flight, { floatM: flight.about.floatM ?? undefined });
     } catch (err) {
       return fail(`Couldn’t build the reel: ${(err as Error).message}`);
     }
@@ -588,9 +589,16 @@ export function startStudio(
     }));
     const f: Flight = {
       meta: {
-        flight_id: name.value.trim().slice(0, 12), callsign: flight.callsign ?? "",
+        flight_id: (name.value.trim() || flight.about.name || "").slice(0, 12), callsign: flight.callsign ?? "",
         band: bands || "?", channel: 0,
-        launch_utc: flight.firstUtc, end_utc: null, launch_lat: null, launch_lon: null,
+        launch_utc: flight.about.launchUtc ?? flight.firstUtc, end_utc: null,
+        launch_lat: flight.about.launchLat ?? null, launch_lon: flight.about.launchLon ?? null,
+        float_m: flight.about.floatM ?? null,
+        // The scene names the launch site from this line, as the
+        // dashboard's flights have it.
+        tracker: flight.about.launchPlace
+          ? { Launched: `${(flight.about.launchUtc ?? flight.firstUtc).slice(0, 16)} UTC · ${flight.about.launchPlace}` }
+          : undefined,
         status: Date.now() - parseUtc(flight.lastUtc).getTime() < QUIET_MS ? "live" : "closed",
         close_reason: null,
       },

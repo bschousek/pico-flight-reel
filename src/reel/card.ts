@@ -18,7 +18,7 @@ export interface FlightCard {
 
 /** The parts of an address that name a film: the flight, and the length
  * and units it was made at. */
-const NAMES = ["cs", "ch", "from", "to", "name", "s", "u"];
+const NAMES = ["cs", "ch", "from", "to", "band", "name", "s", "u"];
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 /** The card for an address that names a flight; null for one that does

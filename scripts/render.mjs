@@ -5,6 +5,7 @@
  *   npm run render -- KR4OGH 178 2026-11-11            callsign, channel, launch day
  *   npm run render -- KR4OGH 178 2026-11-11 PT02       with a name for the flight
  *   npm run render -- KR4OGH 178 2026-11-11 --seconds 30 --units km
+ *   npm run render -- ZS1ERZ 24 2025-12-16 --band 10m   a flight not on 20 m
  *
  * Writes renders/<callsign>[-<name>]-flight-reel.mp4. Needs the system
  * Chrome. There is no second renderer here: a film from this is the film
@@ -30,6 +31,7 @@ if (!callsign || !channel || !from) {
 }
 const query = new URLSearchParams({ cs: callsign, ch: channel, from });
 if (name) query.set("name", name);
+if (option("band")) query.set("band", option("band"));
 if (option("seconds")) query.set("s", option("seconds"));
 if (option("units")) query.set("u", option("units"));
 

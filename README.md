@@ -8,7 +8,10 @@ plays it back from just behind the balloon, launch to now, and saves it as
 a 1080 × 1920 MP4. Nothing is uploaded and there is no server: the flight
 is read and the video is encoded on the visitor's own device.
 
-For 20 m trackers that send standard U4B telemetry (Traquito and the like).
+For trackers that send standard U4B telemetry (Traquito and the like) on
+20 m or 10 m. There is no band to choose: a flight is looked for on 20 m,
+and on 10 m if it is not there. A pasted tracker link that names its band
+is taken at its word.
 
 It grew out of the [KR4OGH pico balloon dashboard](https://github.com/ryanmio/kr4ogh-pico),
 whose decoder it uses.
@@ -52,6 +55,7 @@ npm run dev        # http://localhost:5173
 npm run build      # static site in dist/
 npm run check      # types
 npm run camera-check   # the camera's turn limit, on a real flight
+npm run channel-check  # each band's channels, against Traquito's arithmetic
 ```
 
 A reel from the terminal, made by the page itself in a headless Chrome
@@ -68,7 +72,8 @@ It lands in `renders/`, which git ignores.
 An address can name the flight, so a film can be sent to someone as a
 link instead of a file: `/?cs=N0CALL&ch=123&from=2026-01-31&name=Flight+3`.
 "Copy link", beside "Save as a video", copies it, with the length and
-units if they were chosen (`&s=30&u=km`).
+units if they were chosen (`&s=30&u=km`), and with the band if the flight
+was not on 20 m (`&band=10m`), so the link opens straight on it.
 
 Whoever opens it gets the film first, playing, with whose flight it is
 under it and the form put away behind "Make a reel of your flight". Their

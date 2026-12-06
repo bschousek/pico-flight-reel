@@ -1,15 +1,16 @@
 {
   "name": "flight-reel",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && tsx scripts/card-check.ts && vite build",
+    "build": "tsc --noEmit && tsx scripts/card-check.ts && tsx scripts/channel-check.ts && vite build",
     "preview": "vite preview",
     "check": "tsc --noEmit",
     "camera-check": "tsx scripts/camera-check.ts",
     "card-check": "tsx scripts/card-check.ts",
+    "channel-check": "tsx scripts/channel-check.ts",
     "render": "node scripts/render.mjs",
     "og": "node scripts/og.mjs",
     "gen:example": "tsx scripts/gen-example.ts",

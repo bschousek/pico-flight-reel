@@ -20,6 +20,7 @@ import { parseUtc } from "../pico/format";
 import type { Believed } from "../pico/spoof";
 import type { FlightMeta } from "../pico/types";
 import type { Units } from "../pico/units";
+import { BAND_ORDER, bandLabel, parseBand, type Band } from "./bands";
 import { flightCard } from "./card";
 import { endingOf, lastHeardMs, QUIET_MS } from "./ending";
 import { canExport, exportMp4 } from "./export";
@@ -161,6 +162,8 @@ export function startStudio(
   let made: {
     q: FlightQuery; name: string; key: string; seconds: number;
     s?: number; u?: Units;
+    /** The band the flight was found on, which may not be the one asked. */
+    band: Band;
   } | null = null;
   /** The spots last fetched, kept so that a new length, units or name
    * rebuilds the film without fetching the flight again. */
@@ -177,6 +180,9 @@ export function startStudio(
     const { q } = made;
     const a = new URLSearchParams({ cs: q.callsign, ch: String(q.channel), from: q.from });
     if (q.to) a.set("to", q.to);
+    // Only a band other than 20 m is named: the link then opens on the
+    // flight without looking for it on 20 m first.
+    if (made.band !== "20m") a.set("band", made.band);
     if (made.name) a.set("name", made.name);
     if (made.s) a.set("s", String(made.s));
     if (made.u) a.set("u", made.u === "metric" ? "km" : "mi");
@@ -403,8 +409,8 @@ export function startStudio(
     }
     const t = data.track;
     if (t.length < 2) {
-      return fail(`No telemetry found for ${q.callsign} on channel ${q.channel} since ${q.from}. `
-        + "Check the channel and launch date.");
+      return fail(`No telemetry found for ${q.callsign} on channel ${q.channel} since ${q.from}, `
+        + `on ${BAND_ORDER.map(bandLabel).join(" or ")}. Check the channel and launch date.`);
     }
     const span = parseUtc(t.at(-1)!.utc).getTime() - parseUtc(t[0]!.utc).getTime();
     if (span < 2 * HOUR) {
@@ -418,7 +424,7 @@ export function startStudio(
     // A short flight makes a short film, unless a length was asked for.
     if (!lengthChosen) setSeconds(span < 36 * HOUR ? 15 : 20);
     const flight: Flight = {
-      meta: metaFor(q, data, flightName), data, mine: true,
+      meta: metaFor({ ...q, band: data.band }, data, flightName), data, mine: true,
       until: data.until, short: data.short !== null,
       // A film that stops short of the flight says so, and why.
       note: data.short === "cap" ? `first ${MAX_DAYS} days only`
@@ -430,6 +436,7 @@ export function startStudio(
     const built = {
       q, name: flightName, key: wantedKey(q, flightName), seconds,
       s: lengthChosen ? seconds : undefined, u: unitsChosen ? units : undefined,
+      band: data.band,
     };
     curtain("Rendering…");
     try {
@@ -462,13 +469,16 @@ export function startStudio(
     if (!/^[A-Z0-9/]{3,10}$/.test(cs)) return bad(callsign);
     if (channel.value.trim() === "" || !Number.isInteger(ch) || ch < 0 || ch > 599) return bad(channel);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(from.value)) return bad(from);
-    return { callsign: cs, channel: ch, band: "20m", from: from.value, to: form.dataset.to || undefined };
+    return {
+      callsign: cs, channel: ch, band: parseBand(form.dataset.band),
+      from: from.value, to: form.dataset.to || undefined,
+    };
   };
   const nameValue = () => name.value.trim().slice(0, 12);
   /** What needs fetching for a flight, and everything a film is made
    * from: two forms that give the same key make the same film. */
   function flightKey(q: FlightQuery): string {
-    return [q.callsign, q.channel, q.band, q.from, q.to ?? ""].join("|");
+    return [q.callsign, q.channel, q.band ?? "", q.from, q.to ?? ""].join("|");
   }
   function wantedKey(q: FlightQuery, flightName: string): string {
     return [flightKey(q), flightName, seconds, units].join("|");
@@ -501,6 +511,7 @@ export function startStudio(
     if (found.channel !== undefined) channel.value = String(found.channel);
     if (found.from) from.value = found.from;
     form.dataset.to = found.to ?? "";
+    form.dataset.band = found.band ?? "";
     return true;
   };
   link.addEventListener("input", () => {
@@ -508,6 +519,11 @@ export function startStudio(
   });
   // A hand-edited date is no longer the link's: nor is its end.
   from.addEventListener("input", () => { form.dataset.to = ""; });
+  // Nor is a link's band a hand-typed flight's: that one is looked for
+  // from 20 m, like any other.
+  for (const field of [callsign, channel]) {
+    field.addEventListener("input", () => { form.dataset.band = ""; });
+  }
 
   // ---- the film's length and units ----
   const pick = (group: string, value: string) => {
